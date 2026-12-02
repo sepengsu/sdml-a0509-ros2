@@ -92,7 +92,30 @@ fixture; its real adapter transform has not been measured. Supply the measured
 using a **new** `-ResultsName` to keep mounts and datasets distinct. The pilot
 and full run must use the same mount declaration.
 
-Results are written under `data/grid_16_wide_v3`. The full run automatically
+By default, results are written under `data/grid_16_wide_v3`. To collect on
+the H: drive, set this in the repository root `.env` (create the file if needed):
+
+```dotenv
+A0509_DATA_ROOT=H:/a0509-data
+```
+
+Then run the same collection commands above, or `scripts/run_wide16_10.ps1`.
+The dataset, CSVs, shared ROS bags, pilot report, and mount declaration will be
+stored in `H:/a0509-data/grid_16_wide_v3/`. Docker binds this host directory
+directly; its internal `/ros2_ws/data` path stays the same. The scripts read
+`.env` automatically, including status checks and the Bare video watcher.
+The video watcher's MP4 output still goes to the repository's `results/` folder.
+
+You can override the location for one command with
+`-DataRoot 'H:/a0509-data'`, or set `$env:A0509_DATA_ROOT` in PowerShell.
+Priority is `-DataRoot`, process environment, repository `.env`, then the
+original default. Relative paths resolve from the repository root; paths with
+spaces are supported. Use literal paths without variable substitutions in `.env`.
+Existing datasets are not moved automatically. To resume one from H:, copy its
+entire `<ResultsName>` folder there first. An already running container keeps
+its existing storage mount; this setting applies at the next launch.
+
+The full run automatically
 skips complete scenes; the pilot or full run can be repeated after interruption.
 Acceptance requires maximum tracking error ≤ 0.05 rad, zero torque-limit
 samples, and zero cross-robot contacts. The old RBD/PKAN fit must be retrained

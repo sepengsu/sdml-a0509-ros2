@@ -212,6 +212,14 @@ Simulation의 샘플링 품질은 `JointState.header.stamp`의 시뮬레이션 �
 
 ## 한 MuJoCo 장면에서 4×4 수집
 
+`play_grid_dataset.ps1` 및 `run_wide16_10.ps1`의 저장 위치는 저장소 루트
+`.env`에서 `A0509_DATA_ROOT=H:/a0509-data`로 지정할 수 있습니다.
+데이터는 `<A0509_DATA_ROOT>/<ResultsName>/`에 저장되며, 상태 조회와
+`watch_wide16_bare_video.ps1`도 같은 위치를 읽습니다. 명령의 `-DataRoot`가
+환경변수와 `.env`보다 우선하고, 미설정 시 기존 저장 위치를 사용합니다.
+기존 데이터는 자동 이동하지 않습니다. 자세한 예시는
+[Wide16 저장 설정](../../docs/WIDE16_V3.md#collect-the-new-dataset)을 참고하세요.
+
 Windows PowerShell에서 아래처럼 실행합니다. `-Pilot`는 2×2에 bare, AG145+0.5 kg,
 mDPG, mDPG+1.0 kg을 배치해 T5를 검증합니다. 추종 오차가 0.05 rad를 넘거나,
 토크 제한을 넘거나, 충돌이 있으면 `-Play`는 시작하지 않습니다. `-Play`는

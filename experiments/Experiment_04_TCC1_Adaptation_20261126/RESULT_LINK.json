@@ -1,0 +1,32 @@
+{
+  "run_id": "Experiment_04_TCC1_Adaptation_20261126",
+  "status": "COMPLETED_OFFLINE_ADAPTATION",
+  "root": "H:\\a0509-data\\graduate\\benchmarks\\PSFB-KAN\\Experiment_04_TCC1_Adaptation_20261126",
+  "manifest": "H:\\a0509-data\\graduate\\benchmarks\\PSFB-KAN\\Experiment_04_TCC1_Adaptation_20261126\\RUN_MANIFEST.json",
+  "manifest_sha256": "0c96a6a207fc4b6678b04bc0907f7b3d6718fad3c91e88c77402d07bae2fdb33",
+  "report": "H:\\a0509-data\\graduate\\benchmarks\\PSFB-KAN\\Experiment_04_TCC1_Adaptation_20261126\\reports\\publication_v03\\Experiment_04_TCC1_Adaptation_종합보고서_KO.pdf",
+  "report_sha256": "a0752bee314722b3686675a469595258d828ca4d3b6bc2bfab2aa145e3683147",
+  "summary_csv": "H:\\a0509-data\\graduate\\benchmarks\\PSFB-KAN\\Experiment_04_TCC1_Adaptation_20261126\\tables\\SUMMARY.csv",
+  "parameter_accounting_csv": "H:\\a0509-data\\graduate\\benchmarks\\PSFB-KAN\\Experiment_04_TCC1_Adaptation_20261126\\tables\\PARAMETER_ACCOUNTING.csv",
+  "reproduce": "C:\\Users\\na062\\Desktop\\graduate\\sdml-a0509-ros2\\experiments\\Experiment_04_TCC1_Adaptation_20261126\\REPRODUCE_KO.md",
+  "powershell": "C:\\Users\\na062\\Desktop\\graduate\\sdml-a0509-ros2\\scripts\\run_experiment4_adaptation.ps1",
+  "verdict": {
+    "verdict": "M4 fixed의 평균 RMSE가 더 낮은 예산은 R2 대비 0/6, M3 fixed 대비 0/6이었다. R2의 ALL 오차는 3.932726e-09 Nm이며, 이번 데이터에서 강체 식별만의 설명력을 먼저 확인해야 한다. 공통 함수의 고정 재사용은 구현상 확인됐지만 이 순수 강체 구성 변화만으로 KAN 고유 또는 미학습 하드웨어 전반의 우위를 확립하지는 못한다.",
+    "N100_R2_rmse_nm": 1.0282271393532998e-06,
+    "N100_M4_fixed_rmse_nm": 1.4976480167938128e-06,
+    "oracle_rmse_nm": 2.1730648739453883e-14,
+    "all_primary": {
+      "R2": 3.932725967585688e-09,
+      "M1_full": 0.49888118167364803,
+      "M2_full": 0.8459856877425516,
+      "M3_fixed": 4.359072733937334e-09,
+      "M4_fixed": 4.462718359210282e-09
+    },
+    "best_all_primary": "R2",
+    "new_continual_learning": false,
+    "real_robot": false,
+    "no_test_selection": true
+  },
+  "source_preserved": true,
+  "github_push": false
+}

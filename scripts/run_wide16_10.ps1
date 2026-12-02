@@ -1,6 +1,7 @@
 <# Run the same wide16 T1-T16 trajectories ten times in each of seven conditions. #>
 param(
     [string]$ResultsName = 'grid_16_wide_v3',
+    [string]$DataRoot,
     [ValidateRange(4,64)][int]$MemoryGb = 8
 )
 
@@ -8,6 +9,9 @@ $ErrorActionPreference = 'Stop'
 if ($ResultsName -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid ResultsName.' }
 $launcher = Join-Path $PSScriptRoot 'play_grid_dataset.ps1'
 $container = "a0509-grid-$ResultsName"
+. (Join-Path $PSScriptRoot 'collection_storage.ps1')
+$repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$DataRoot = Resolve-CollectionDataRoot -Repository $repository -DataRoot $DataRoot
 
 function Wait-Collector([string]$Stage) {
     $exitText = & docker wait $container
@@ -29,10 +33,10 @@ function Wait-Collector([string]$Stage) {
     }
 }
 
-& $launcher -Campaign wide16 -Pilot -UseCadFaceCenterFixture -Trials 10 -ResultsName $ResultsName -MemoryGb $MemoryGb
+& $launcher -Campaign wide16 -Pilot -UseCadFaceCenterFixture -Trials 10 -ResultsName $ResultsName -MemoryGb $MemoryGb -DataRoot $DataRoot
 Wait-Collector 'Pilot'
 
-& $launcher -Campaign wide16 -Play -UseCadFaceCenterFixture -Trials 10 -ResultsName $ResultsName -MemoryGb $MemoryGb
+& $launcher -Campaign wide16 -Play -UseCadFaceCenterFixture -Trials 10 -ResultsName $ResultsName -MemoryGb $MemoryGb -DataRoot $DataRoot
 Wait-Collector 'Collection'
 
-& $launcher -Campaign wide16 -Status -ResultsName $ResultsName -Trials 10
+& $launcher -Campaign wide16 -Status -ResultsName $ResultsName -Trials 10 -DataRoot $DataRoot

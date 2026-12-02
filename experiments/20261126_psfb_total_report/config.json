@@ -1,0 +1,11 @@
+{
+  "run_id": "PSFB_KAN_Total_Report_20261126_v02",
+  "output": "H:/a0509-data/graduate/reports/PSFB_KAN_Total_Report_20261126_v02",
+  "index": "C:/Users/na062/Desktop/graduate/research/H_RESULTS_INDEX.json",
+  "sim_python": "C:/Users/na062/Desktop/graduate/sdml-a0509-ros2/.venv-friction/Scripts/python.exe",
+  "report_python": "C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1112-611-0_26.1112.611.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe",
+  "storage_cap_bytes": 150000000,
+  "new_training": false,
+  "new_test_inference": false,
+  "github_push": false
+}

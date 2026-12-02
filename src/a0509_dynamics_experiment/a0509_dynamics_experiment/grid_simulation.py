@@ -295,7 +295,9 @@ def _physics(mj, model, data, inverse_data, lane, full_mass):
 
 def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajectory_id: str | None,
                   batch_index: int, columns: int, pilot: bool = False,
-                  campaign: str = "legacy") -> dict:
+                  campaign: str = "legacy", *, initialize_equilibrium: bool = False,
+                  sample_validator=None, progress_callback=None, metadata_extra=None,
+                  plan_provider=None) -> dict:
     import mujoco as mj
     import numpy as np
     model_name = (f"batch_{batch_index:02d}.xml" if trajectory_id else
@@ -317,7 +319,8 @@ def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajec
             if campaign != "wide16":
                 tool = "mdpg_tcp" if lane["gripper"] == "mdpg_1s1" else "ag145_tcp"
                 observer = MujocoObserver(scenes[lane["condition"]], tcp_site=tool)
-            plan_cache[cache_key] = _plan(observer, lane["trajectory_id"], campaign)
+            plan_cache[cache_key] = (plan_provider(lane) if plan_provider else
+                                    _plan(observer, lane["trajectory_id"], campaign))
         (lane["plan"], lane["targets"], lane["planned_tcp"],
          lane["target_dq"], lane["target_ddq"]) = plan_cache[cache_key]
         lane["recorder"] = DynamicsRecorder("simulation", lane["trajectory_id"],
@@ -332,6 +335,22 @@ def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajec
             data.qpos[i] = q
         for i, q in zip(lane["act"], lane["targets"][0]):
             data.ctrl[i] = q
+    if initialize_equilibrium:
+        # Opt-in for Experiment 4. The legacy first row had zero applied effort
+        # despite gravity. Balance the initial state before recording sample 0;
+        # subsequent control and all model options remain the legacy ones.
+        feedforward_data.qpos[:] = data.qpos
+        for lane in lanes:
+            feedforward_data.qvel[lane["dof"]] = lane["target_dq"][0]
+            data.qvel[lane["dof"]] = lane["target_dq"][0]
+        mj.mj_forward(model, feedforward_data)
+        for lane in lanes:
+            feedforward_data.qacc[lane["dof"]] = lane["target_ddq"][0]
+        mj.mj_inverse(model, feedforward_data)
+        mj.mj_forward(model, data)
+        for lane in lanes:
+            data.qfrc_applied[lane["dof"]] = (feedforward_data.qfrc_inverse[lane["dof"]]
+                                             - data.qfrc_actuator[lane["dof"]])
     mj.mj_forward(model, data)
     if data.ncon:
         raise RuntimeError(f"grid starts with {data.ncon} contacts")
@@ -411,6 +430,8 @@ def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajec
         mj.mj_inverse(model, inverse_data)
         full_mass = np.empty((model.nv, model.nv))
         mj.mj_fullM(model, full_mass, data.qM)
+        if sample_validator:
+            sample_validator(sample, model, data, inverse_data, full_mass, lanes)
         sim_s = sample / 100.0
         for lane in lanes:
             q = [float(data.qpos[i]) for i in lane["qpos"]]
@@ -431,6 +452,8 @@ def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajec
                 save_dynamics(lane["recorder"].rows, lane["folder"],
                               filename="dynamics.csv.partial", append=True)
                 lane["recorder"].rows.clear()
+        if progress_callback and (sample % 500 == 0 or sample == count - 1):
+            progress_callback(sample + 1, count)
     if campaign == "wide16":
         for lane in lanes:
             save_dynamics(lane["recorder"].rows, lane["folder"],
@@ -498,6 +521,7 @@ def collect_batch(root: Path, scenes: dict[str, Path], lanes: list[dict], trajec
                      "shared_scene_duration_s": (count - 1) / 100.0},
             "limitations": "Tool attachment and payload are fixed; no grasp, suction or pneumatic IO model. This is a distinct direct-MuJoCo controller/data source from the ROS bridge campaign.",
             "report": report,
+            **(metadata_extra or {}),
         })
     return report
 

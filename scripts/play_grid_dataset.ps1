@@ -13,6 +13,7 @@ param(
     [ValidateRange(1,10)][int]$Trials = 3,
     [ValidateRange(4,64)][int]$MemoryGb = 8,
     [string]$ResultsName = 'grid_4x4_7conditions',
+    [string]$DataRoot,
     [string]$BaseContainer = 'a0509-dynamics',
     [switch]$UseCadFaceCenterFixture,
     [double[]]$MdpgMountXyz,
@@ -39,9 +40,11 @@ if ($Campaign -ne 'wide16' -and $MaxRuns -gt 21) { throw '-MaxRuns above 21 is s
 if (([int][bool]$Pilot + [int][bool]$Play + [int][bool]$Status) -gt 1) { throw 'Choose one of -Pilot, -Play, -Status.' }
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $storageFolder = if ($Campaign -in @('trajectory16','wide16')) { 'data' } else { 'results' }
-$storageHost = Join-Path $repository $storageFolder
+. (Join-Path $PSScriptRoot 'collection_storage.ps1')
+$storageHost = Resolve-CollectionDataRoot -Repository $repository -DataRoot $DataRoot -DefaultFolder $storageFolder
 $root = Join-Path $storageHost $ResultsName
 $name = "a0509-grid-$ResultsName"
+Write-Host "Dataset: $root"
 if ($Status) {
     $report = Join-Path $root 'pilot_report.json'
     if (Test-Path -LiteralPath $report) {
@@ -206,7 +209,7 @@ try {
     Write-Host "Started $mode in $name. Output: $root"
     if ($Campaign -eq 'wide16') { Write-Host "Docker limits: $memoryLimitGb GB RAM, 4 CPUs; one scene at a time." }
     Write-Host "Monitor: docker logs -f $name"
-    Write-Host "Status:  .\scripts\play_grid_dataset.ps1 -Campaign $Campaign -Status -ResultsName $ResultsName -Trials $Trials"
+    Write-Host "Status:  .\scripts\play_grid_dataset.ps1 -Campaign $Campaign -Status -ResultsName $ResultsName -Trials $Trials -DataRoot '$($storageHost.Replace("'", "''"))'"
 } finally {
     $mutex.ReleaseMutex()
     $mutex.Dispose()

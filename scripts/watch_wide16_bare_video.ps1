@@ -4,6 +4,7 @@ from saved MuJoCo joint states. The collection continues through later scenes.
 #>
 param(
     [string]$ResultsName = 'grid_16_wide_v3',
+    [string]$DataRoot,
     [double]$CameraDistance = 1.7
 )
 
@@ -13,7 +14,9 @@ if (-not [double]::IsFinite($CameraDistance) -or $CameraDistance -le 0) {
     throw 'CameraDistance must be positive and finite.'
 }
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$dataset = Join-Path $repository (Join-Path 'data' $ResultsName)
+. (Join-Path $PSScriptRoot 'collection_storage.ps1')
+$storageHost = Resolve-CollectionDataRoot -Repository $repository -DataRoot $DataRoot
+$dataset = Join-Path $storageHost $ResultsName
 $container = "a0509-grid-$ResultsName"
 $video = Join-Path $repository (Join-Path 'results' 'wide16_v3_bare_recorded_mujoco.mp4')
 $python = Join-Path $repository '.venv\Scripts\python.exe'

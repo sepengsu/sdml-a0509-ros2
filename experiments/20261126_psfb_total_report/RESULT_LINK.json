@@ -1,0 +1,22 @@
+{
+  "run_id": "PSFB_KAN_Total_Report_20261126_v02",
+  "type": "research_synthesis_no_new_experiment",
+  "root": "H:\\a0509-data\\graduate\\reports\\PSFB_KAN_Total_Report_20261126_v02",
+  "manifest": "H:\\a0509-data\\graduate\\reports\\PSFB_KAN_Total_Report_20261126_v02\\RUN_MANIFEST.json",
+  "manifest_sha256": "fff1ef1c883dba9e87b4084f1d31b5122f33aba10bbe8a58c3c29bc56dc7d08a",
+  "pdf": "H:\\a0509-data\\graduate\\reports\\PSFB_KAN_Total_Report_20261126_v02\\reports\\publication_v02\\PSFB_KAN_Total_Report_KO_20261126.pdf",
+  "pdf_sha256": "bb950479d38898baa16b58ec1c20df46f4a49ac1ee5903314102874d6c6e5bc3",
+  "markdown": "H:\\a0509-data\\graduate\\reports\\PSFB_KAN_Total_Report_20261126_v02\\reports\\publication_v02\\PSFB_KAN_Total_Report_KO_20261126.md",
+  "pages": 38,
+  "sections": 35,
+  "figures": 13,
+  "source_runs": 8,
+  "verified_source_artifacts": 54,
+  "new_training": false,
+  "new_test_inference": false,
+  "new_simulation": false,
+  "source_inputs_preserved": true,
+  "no_github_push": true,
+  "reproduction": "C:\\Users\\na062\\Desktop\\graduate\\sdml-a0509-ros2\\experiments\\20261126_psfb_total_report\\REPRODUCE_KO.md",
+  "powershell": "C:\\Users\\na062\\Desktop\\graduate\\sdml-a0509-ros2\\scripts\\run_psfb_total_report.ps1"
+}
