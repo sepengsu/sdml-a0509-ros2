@@ -16,6 +16,41 @@ ros2 launch sim_real_gap_getting practice.launch.py
 
 GUI의 **Save folder**에서 **Choose folder**로 저장할 기본 폴더를 지정합니다. **Gripper option**에서 `None`, `AG145`, `mDPG`를 고른 뒤 **Save gripper JSON**을 누르면 선택한 그리퍼가 `gripper_type`으로 기록된 JSON을 `<선택 폴더>/<gripper>/`에 저장합니다. 파일명이 이미 있으면 `_001`, `_002`를 붙입니다. 이 선택은 파일에 붙는 도구 정보이며 실물 장착 상태를 확인하지 않습니다. MuJoCo 모델은 launch 때 선택되므로 다른 그리퍼로 시뮬레이션하려면 `gripper_type:=...`으로 다시 실행해야 합니다.
 
+### Data Getter에서 Virtual 및 Real 사용
+
+Virtual 제어기와 Data Getter를 각각 실행합니다. 두 launch의 Virtual 기본 도메인은
+12이고, 실기 RT 제어기와 Data Getter의 Real 기본 도메인은 0입니다.
+
+```bash
+# 터미널 1
+source install/setup.bash
+ros2 launch sdml_a0509_bringup a0509_virtual.launch.py
+
+# 터미널 2
+source install/setup.bash
+ros2 launch sim_real_gap_getting data_getter.launch.py
+```
+
+Virtual 도메인을 바꾸려면 두 launch에 같은 `virtual_domain_id:=번호`를 붙입니다.
+제어기에 `name:=dsr01`을 지정한 경우 Data Getter launch에는
+`virtual_namespace:=/dsr01`을 붙입니다.
+**Home으로 이동**은 F1–F4 준비 이동의 시작 자세로 이동합니다.
+Home에서 **F1–F4 실행** 버튼을 누르면 준비 이동과 해당 궤적을 한 번 실행합니다.
+준비 이동의 도착 자세에서는 선택한 궤적만 실행합니다.
+**실행 취소**는 GUI에서 보낸 현재 실행의 취소를 제어기에 요청합니다.
+실행 전에 Doosan Virtual 모드, 정지 대기 상태, 현재 관절 위치를 확인합니다.
+각 이동 구간의 목표 관절각과 구간 시간은 Doosan `move_joint`에 전달합니다.
+정지 구간은 GUI에서 유지하고, 구간마다 관절 피드백으로 도착을 확인합니다.
+구간 내부의 속도 프로파일은 Virtual 제어기의 관절 보간을 따릅니다.
+
+**Real** 탭에서 현장 측정값과 실제 장착 도구를 입력하고 실기 경로 검증을 진행합니다.
+Real 도메인을 바꾸려면 `real_rt.launch.py`와 `data_getter.launch.py`에 같은
+`real_domain_id:=번호`를 붙입니다. Data Getter를 Real 탭에서 열려면 `tab:=real`을
+지정합니다.
+기본 충돌 검사 장면이 비어 있으면
+현장 환경을 반영한 장면 XML을 선택합니다. 실기 움직임과 RT 저장은 검증 통과와
+작업자 확인을 마친 뒤 시작합니다.
+
 ## JSON 형식
 
 ### J1 고정 전진 및 뒤쪽 벽 연습

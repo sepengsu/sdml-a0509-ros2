@@ -23,6 +23,8 @@ setup(
     license="Apache-2.0",
     entry_points={"console_scripts": [
         "trajectory_gui = sim_real_gap_getting.gui:main",
+        "data_getter = sim_real_gap_getting.data_getter:main",
+        "virtual_trajectory_gui = sim_real_gap_getting.virtual_trajectory_gui:main",
         "check_real_rt = sim_real_gap_getting.rt_check:main",
         "validate_trajectory = sim_real_gap_getting.trajectory:main",
         "run_real_trajectory = sim_real_gap_getting.real_execute:main",

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import sys
 import threading
 
 from .front_gripper_audit import _default_trajectory_dir
@@ -20,15 +21,17 @@ LABELS = {"AG145": "ag145", "mDPG": "mdpg_1s1"}
 
 class FrontRealGui:
     def __init__(self, *, initial_tool: str = "mdpg_1s1", lock_tool: bool = False,
-                 initial_mount_xyz: str = "0 0 0", initial_mount_rpy: str = "0 0 0"):
+                 initial_mount_xyz: str = "0 0 0", initial_mount_rpy: str = "0 0 0",
+                 parent=None, initial_domain: int | None = None):
         import tkinter as tk
         from tkinter import filedialog, messagebox, ttk
 
         self.tk, self.ttk = tk, ttk
         self.filedialog, self.messagebox = filedialog, messagebox
-        self.root = tk.Tk()
-        self.root.title("A0509 실기 F1~F4 수집 · 실제 로봇 동작")
-        self.root.geometry("1020x850")
+        self.root = tk.Tk() if parent is None else parent.winfo_toplevel()
+        if parent is None:
+            self.root.title("Data Getter · Real")
+            self.root.geometry("1020x850")
         self.events: queue.Queue = queue.Queue()
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -36,7 +39,7 @@ class FrontRealGui:
         self.preflight_ready = False
         self.lock_tool = lock_tool
 
-        frame = ttk.Frame(self.root, padding=15)
+        frame = ttk.Frame(parent if parent is not None else self.root, padding=15)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="실제 A0509 · F1~F4 데이터 수집",
                   font=("Malgun Gothic", 19, "bold")).pack(anchor="w")
@@ -56,7 +59,11 @@ class FrontRealGui:
             return entry, button
 
         self.source_var = tk.StringVar(value=str(_default_trajectory_dir()))
-        self.scene_var = tk.StringVar(value=str(_scene_path()))
+        try:
+            scene = str(_scene_path())
+        except FileNotFoundError:
+            scene = ""
+        self.scene_var = tk.StringVar(value=scene)
         self.output_var = tk.StringVar(value=str(Path.cwd() / "results/front_real_batch"))
         self.source_entry, self.source_button = row("F1~F4 궤적 폴더", self.source_var,
                                                      lambda: self._browse_dir(self.source_var))
@@ -78,9 +85,13 @@ class FrontRealGui:
         self.repeats_var = tk.StringVar(value="1")
         self.repeat_box = ttk.Spinbox(options, from_=1, to=10, textvariable=self.repeats_var, width=5)
         self.repeat_box.pack(side="left", padx=(0, 22))
-        ttk.Label(options, text="Real ROS_DOMAIN_ID").pack(side="left", padx=(0, 6))
-        self.domain_var = tk.StringVar(value=os.environ.get("ROS_DOMAIN_ID", "0"))
-        self.domain_entry = ttk.Entry(options, textvariable=self.domain_var, width=5)
+        domain_row = ttk.Frame(frame)
+        domain_row.pack(fill="x", pady=(0, 8))
+        ttk.Label(domain_row, text="Real ROS 도메인", width=20).pack(side="left")
+        self.domain_var = tk.StringVar(value=(
+            os.environ.get("ROS_DOMAIN_ID", "0") if initial_domain is None else str(initial_domain)
+        ))
+        self.domain_entry = ttk.Entry(domain_row, textvariable=self.domain_var, width=5)
         self.domain_entry.pack(side="left")
 
         profiles = ttk.Frame(frame)
@@ -120,7 +131,8 @@ class FrontRealGui:
         ttk.Label(mount, text="RPY rad").pack(side="left")
         self.mount_rpy_entry = ttk.Entry(mount, textvariable=self.mount_rpy_var, width=18)
         self.mount_rpy_entry.pack(side="left", padx=(5, 10))
-        ttk.Label(mount, text="0은 기존 모델 가정값", foreground="#7d4b13").pack(side="left")
+        ttk.Label(frame, text="mDPG 장착 변환은 실제 측정값을 입력하세요.", foreground="#7d4b13").pack(
+            anchor="w", pady=(0, 7))
 
         self.tool_confirmed = tk.BooleanVar(value=False)
         self.obstacles_confirmed = tk.BooleanVar(value=False)
@@ -147,7 +159,10 @@ class FrontRealGui:
         self.progress_label = ttk.Label(actions, text="0 / 0")
         self.progress_label.pack(side="left")
 
-        self.status_var = tk.StringVar(value="실제 측정값을 입력하고 1. 실기 경로 검증을 누르세요.")
+        self.status_var = tk.StringVar(value=(
+            "실제 측정값을 입력하고 1. 실기 경로 검증을 누르세요."
+            if scene else "현장 환경을 반영한 충돌 검사 장면 XML을 먼저 선택하세요."
+        ))
         ttk.Label(frame, textvariable=self.status_var, wraplength=980).pack(anchor="w", pady=(0, 7))
         self.table = ttk.Treeview(frame, columns=("profile", "state", "y", "z"),
                                    show="headings", height=6)
@@ -169,7 +184,8 @@ class FrontRealGui:
                          self.tool_confirmed, self.obstacles_confirmed,
                          *self.profile_vars.values()):
             variable.trace_add("write", lambda *_args: self._invalidate())
-        self.root.protocol("WM_DELETE_WINDOW", self._close)
+        if parent is None:
+            self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(100, self._poll)
 
     def _append(self, value: str) -> None:
@@ -220,18 +236,26 @@ class FrontRealGui:
             return
         self._invalidate()
         try:
+            scene = Path(self.scene_var.get()).expanduser()
+            if not scene.is_file():
+                raise ValueError("현장 환경을 반영한 충돌 검사 장면 XML을 선택하세요.")
+            tool = LABELS[self.tool_var.get()]
+            mount_xyz = mount_rpy = (0.0, 0.0, 0.0)
+            if tool == "mdpg_1s1":
+                mount_xyz = self._triple(self.mount_xyz_var.get())
+                mount_rpy = self._triple(self.mount_rpy_var.get())
             arguments = {
                 "source_dir": Path(self.source_var.get()),
-                "arm_scene": Path(self.scene_var.get()),
+                "arm_scene": scene,
                 "output_dir": Path(self.output_var.get()),
-                "tool": LABELS[self.tool_var.get()],
+                "tool": tool,
                 "profiles": tuple(name for name in PROFILE_NAMES if self.profile_vars[name].get()),
                 "repeats": int(self.repeats_var.get()),
                 "corridor_y_min_mm": float(self.y_min_var.get()),
                 "corridor_y_max_mm": float(self.y_max_var.get()),
                 "lower_obstacle_top_z_mm": float(self.z_var.get()),
-                "mdpg_mount_xyz_m": self._triple(self.mount_xyz_var.get()),
-                "mdpg_mount_rpy_rad": self._triple(self.mount_rpy_var.get()),
+                "mdpg_mount_xyz_m": mount_xyz,
+                "mdpg_mount_rpy_rad": mount_rpy,
                 "physical_tool_confirmed": self.tool_confirmed.get(),
                 "other_obstacles_clear_confirmed": self.obstacles_confirmed.get(),
             }
@@ -345,12 +369,15 @@ class FrontRealGui:
 
 
 def main(argv=None) -> int:
+    from rclpy.utilities import remove_ros_args
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tool", choices=("ag145", "mdpg_1s1"), default="mdpg_1s1")
     parser.add_argument("--lock-tool", action="store_true")
     parser.add_argument("--mount-xyz", default="0 0 0")
     parser.add_argument("--mount-rpy", default="0 0 0")
-    args = parser.parse_args(argv)
+    arguments = sys.argv if argv is None else [parser.prog, *argv]
+    args = parser.parse_args(remove_ros_args(args=arguments)[1:])
     FrontRealGui(initial_tool=args.tool, lock_tool=args.lock_tool,
                  initial_mount_xyz=args.mount_xyz if args.tool == "mdpg_1s1" else "0 0 0",
                  initial_mount_rpy=args.mount_rpy if args.tool == "mdpg_1s1" else "0 0 0").run()

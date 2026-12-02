@@ -63,6 +63,15 @@ class A0509Urdf:
                          [z*x*(1-c)-y*s, z*y*(1-c)+x*s, c+z*z*(1-c)]])
 
     def links_mm(self, q_rad):
+        points, _ = self._forward(q_rad)
+        return points
+
+    def flange_pose_mm(self, q_rad):
+        """Return the flange position in mm and rotation relative to base_link."""
+        points, transform = self._forward(q_rad)
+        return points[-1], transform[:3, :3]
+
+    def _forward(self, q_rad):
         np = self.np
         if len(q_rad) != 6:
             raise ValueError("A0509 FK requires six joint angles")
@@ -76,4 +85,4 @@ class A0509Urdf:
             segment[:3, 3] = xyz
             transform = transform @ segment
             points.append(tuple(float(v * 1000) for v in transform[:3, 3]))
-        return points
+        return points, transform

@@ -55,11 +55,18 @@ if [ "${AUTO_LAUNCH:-false}" = "true" ]; then
         done
     fi
 
+    launch_args=(
+        "host:=${ROBOT_HOST:-127.0.0.1}"
+        "mode:=${ROBOT_MODE:-virtual}"
+        "model:=${ROBOT_MODEL:-a0509}"
+    )
+    if [[ "$LAUNCH_PKG/$LAUNCH_FILE" == "sdml_a0509_bringup/a0509_virtual.launch.py" &&
+          -n "${ROS_DOMAIN_ID:-}" ]]; then
+        launch_args+=("virtual_domain_id:=$ROS_DOMAIN_ID")
+    fi
+
     # Launch in background and keep container running
-    ros2 launch "$LAUNCH_PKG" "$LAUNCH_FILE" \
-        host:="${ROBOT_HOST:-127.0.0.1}" \
-        mode:="${ROBOT_MODE:-virtual}" \
-        model:="${ROBOT_MODEL:-a0509}" &
+    ros2 launch "$LAUNCH_PKG" "$LAUNCH_FILE" "${launch_args[@]}" &
 
     # If command is 'bash', run interactive shell
     if [ "$1" = "bash" ]; then

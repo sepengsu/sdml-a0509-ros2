@@ -1,16 +1,19 @@
 """Virtual mode launch: A0509 + emulator."""
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+
+from sim_real_gap_getting import DEFAULT_VIRTUAL_DOMAIN_ID
 
 
 def generate_launch_description():
     host = LaunchConfiguration("host", default="host.docker.internal")
     rt_host = LaunchConfiguration("rt_host", default="robot-emulator")
     gui = LaunchConfiguration("gui", default="true")
+    virtual_domain = LaunchConfiguration("virtual_domain_id")
     jog_string_topic = LaunchConfiguration("jog_string_topic", default="/a0509/jog_multi_axis")
     jog_multi_axis_topic = LaunchConfiguration("jog_multi_axis_topic", default="/a0509/jog_multi_axis_cmd")
 
@@ -84,7 +87,15 @@ def generate_launch_description():
         declare_gui,
         declare_jog_string_topic,
         declare_jog_multi_axis_topic,
-        pick_and_place_launch,
-        jog_string_bridge,
-        jogging_node,
+        DeclareLaunchArgument(
+            "virtual_domain_id",
+            default_value=str(DEFAULT_VIRTUAL_DOMAIN_ID),
+            description="ROS domain for the Virtual controller",
+        ),
+        GroupAction([
+            SetEnvironmentVariable("ROS_DOMAIN_ID", virtual_domain),
+            pick_and_place_launch,
+            jog_string_bridge,
+            jogging_node,
+        ]),
     ])
