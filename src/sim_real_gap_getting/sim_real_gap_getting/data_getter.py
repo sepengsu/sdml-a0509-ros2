@@ -68,10 +68,7 @@ def main(argv=None) -> int:
         content_id = canvas.create_window(0, 0, window=real_content, anchor="nw")
         real_content.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(content_id, width=event.width))
-        real = FrontRealGui(
-            parent=real_content, initial_domain=options.real_domain,
-            initial_mount_xyz="", initial_mount_rpy="",
-        )
+        real = FrontRealGui(parent=real_content, initial_domain=options.real_domain)
         tabs.select(real_tab if options.tab == "real" else virtual_tab)
 
         def close():

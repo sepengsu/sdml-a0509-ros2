@@ -1,4 +1,4 @@
-"""Guarded 100 Hz ROS/DRFL setpoint streaming for an operator-confirmed real A0509.
+"""Guarded 100 Hz ROS/DRFL setpoint streaming for a real A0509.
 
 This process runs in the real ROS domain, separate from the MuJoCo GUI node.
 It publishes every uniformly resampled JSON setpoint in order. Missed timing,
@@ -20,7 +20,7 @@ import threading
 import time
 
 from .rt_check import FIELDS, inspect_topics, validate_values
-from .trajectory import load_trajectory, resample_uniform
+from .trajectory import GRIPPER_TYPES, Point, load_trajectory, resample_uniform
 
 PERIOD_S = 0.01
 SERVO_TIME_S = 0.03  # Above the 10 ms send period and recent 25 ms controller minimum.
@@ -30,6 +30,13 @@ MAX_TRACKING_ERROR_RAD = 0.08
 MAX_COMMAND_VELOCITY_DEG_S = 30.0
 MAX_COMMAND_ACCELERATION_DEG_S2 = 30.0
 RT_INPUT_LOSS_COUNT = 50  # 0.5 s controller watchdog; software feedback guard is 0.1 s.
+
+
+def validate_real_setpoint_limits(samples: tuple[Point, ...]) -> None:
+    peak_v = max(abs(math.degrees(value)) for point in samples for value in point.dq_rad_s)
+    peak_a = max(abs(math.degrees(value)) for point in samples for value in point.ddq_rad_s2)
+    if peak_v > MAX_COMMAND_VELOCITY_DEG_S or peak_a > MAX_COMMAND_ACCELERATION_DEG_S2:
+        raise ValueError("real practice is limited to 30 deg/s and 30 deg/s² per joint")
 
 
 def validate_real_plan(trajectory, gripper_type: str, *, supervised_trial: bool = False):
@@ -58,10 +65,7 @@ def validate_real_plan(trajectory, gripper_type: str, *, supervised_trial: bool 
     if trajectory.gripper_type != gripper_type:
         raise ValueError("JSON gripper_type must match the selected gripper")
     samples = resample_uniform(trajectory, 100)
-    peak_v = max(abs(math.degrees(value)) for point in samples for value in point.dq_rad_s)
-    peak_a = max(abs(math.degrees(value)) for point in samples for value in point.ddq_rad_s2)
-    if peak_v > MAX_COMMAND_VELOCITY_DEG_S or peak_a > MAX_COMMAND_ACCELERATION_DEG_S2:
-        raise ValueError("real practice is limited to 30 deg/s and 30 deg/s² per joint")
+    validate_real_setpoint_limits(samples)
     return samples
 
 
@@ -128,7 +132,8 @@ def _request_quick_stop(node) -> None:
 
 
 def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
-            supervised_trial: bool = False, experiment_id: str | None = None,
+            supervised_trial: bool = False, operator_confirmed: bool | None = None,
+            experiment_id: str | None = None,
             profile_name: str | None = None, repeat_index: int | None = None) -> Path:
     import rclpy
     from rclpy.node import Node
@@ -161,7 +166,7 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
         "torque_signal_ground_truth_verified": False,
         "torque_signal_note": "actual_joint_torque is a controller estimate; characterize before dynamics-gap ground truth use",
         "supervised_trial": supervised_trial,
-        "physical_tool_confirmed_by_operator": True,
+        "physical_tool_confirmed_by_operator": operator_confirmed,
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "rate_hz": 100,
         "rt_input_period_s": PERIOD_S,
@@ -414,22 +419,24 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Operator-confirmed A0509 real 100 Hz JSON practice")
+    parser = argparse.ArgumentParser(description="Guarded A0509 real 100 Hz JSON practice")
     parser.add_argument("--trajectory", required=True)
-    parser.add_argument("--gripper-type", choices=("none", "ag145", "mdpg_1s1"), required=True)
+    parser.add_argument("--gripper-type", choices=GRIPPER_TYPES, required=True)
     parser.add_argument("--output-dir", required=True)
-    parser.add_argument("--operator-confirmed", action="store_true")
+    parser.add_argument("--operator-confirmed", action="store_true",
+                        help="Record physical confirmation; required for standalone practice")
     parser.add_argument("--supervised-trial", action="store_true",
                         help="Require a prepared F1-F4 physical preflight trajectory")
     parser.add_argument("--experiment-id")
     parser.add_argument("--profile-name")
     parser.add_argument("--repeat-index", type=int)
     args = parser.parse_args(argv)
-    if not args.operator_confirmed:
+    if not args.supervised_trial and not args.operator_confirmed:
         parser.error("physical tool, clear workspace and operator supervision must be confirmed")
     try:
         path = execute(args.trajectory, args.gripper_type, args.output_dir,
                        supervised_trial=args.supervised_trial,
+                       operator_confirmed=True if args.operator_confirmed else None,
                        experiment_id=args.experiment_id,
                        profile_name=args.profile_name,
                        repeat_index=args.repeat_index)

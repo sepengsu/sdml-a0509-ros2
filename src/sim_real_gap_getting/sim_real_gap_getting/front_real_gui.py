@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -10,13 +11,29 @@ import queue
 import sys
 import threading
 
-from .front_gripper_audit import _default_trajectory_dir
-from .front_real_batch import prepare_front_real_batch, run_prepared_real_batch
+from .front_gripper_audit import MAX_LATERAL_SPAN_MM, _default_trajectory_dir
+from .front_real_batch import (F2_PROFILE, F2_SPEED_SCALES, REAL_COLLECTIONS, initialize_real_session,
+                               prepare_front_real_batch, run_prepared_real_batch)
 from .front_trajectory import PROFILE_NAMES
 from .lr_trajectory import _scene_path
 
 
-LABELS = {"AG145": "ag145", "mDPG": "mdpg_1s1"}
+LABELS = {"Bare": "none", "AG145": "ag145", "mDPG": "mdpg_1s1"}
+
+
+def _workspace_defaults(trajectory_dir: Path) -> tuple[str, str, str]:
+    config_path = trajectory_dir / "a0509_front_run_config.json"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "", "", ""
+    if not isinstance(config, dict):
+        return "", "", ""
+    corridor = config.get("physical_corridor_y_mm")
+    if not isinstance(corridor, list) or len(corridor) != 2:
+        corridor = [None, None]
+    values = (*corridor, config.get("lower_obstacle_top_z_mm"))
+    return tuple("" if value is None else str(value) for value in values)
 
 
 class FrontRealGui:
@@ -24,10 +41,10 @@ class FrontRealGui:
                  initial_mount_xyz: str = "0 0 0", initial_mount_rpy: str = "0 0 0",
                  parent=None, initial_domain: int | None = None):
         import tkinter as tk
-        from tkinter import filedialog, messagebox, ttk
+        from tkinter import filedialog, ttk
 
         self.tk, self.ttk = tk, ttk
-        self.filedialog, self.messagebox = filedialog, messagebox
+        self.filedialog = filedialog
         self.root = tk.Tk() if parent is None else parent.winfo_toplevel()
         if parent is None:
             self.root.title("Data Getter · Real")
@@ -43,11 +60,11 @@ class FrontRealGui:
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="실제 A0509 · F1~F4 데이터 수집",
                   font=("Malgun Gothic", 19, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="실기 동작: 모델 검증 → 작업자 확인 → 준비 이동 1회 → 선택 경로 반복 → RT 데이터 저장",
+        ttk.Label(frame, text="모델 검증 → 준비 이동 1회 → 선택 경로 반복 → RT 데이터 저장",
                   foreground="#a42b1e").pack(anchor="w", pady=(0, 12))
 
-        def row(label, variable, browse=None):
-            box = ttk.Frame(frame)
+        def row(label, variable, browse=None, *, parent=frame):
+            box = ttk.Frame(parent)
             box.pack(fill="x", pady=(0, 6))
             ttk.Label(box, text=label, width=20).pack(side="left")
             entry = ttk.Entry(box, textvariable=variable)
@@ -58,23 +75,21 @@ class FrontRealGui:
                 button.pack(side="left")
             return entry, button
 
-        self.source_var = tk.StringVar(value=str(_default_trajectory_dir()))
+        source_dir = _default_trajectory_dir()
+        self.source_var = tk.StringVar(value=str(source_dir))
         try:
             scene = str(_scene_path())
         except FileNotFoundError:
             scene = ""
         self.scene_var = tk.StringVar(value=scene)
-        self.output_var = tk.StringVar(value=str(Path.cwd() / "results/front_real_batch"))
         self.source_entry, self.source_button = row("F1~F4 궤적 폴더", self.source_var,
                                                      lambda: self._browse_dir(self.source_var))
         self.scene_entry, self.scene_button = row("충돌 검사 MuJoCo 장면", self.scene_var,
                                                    self._browse_scene)
-        self.output_entry, self.output_button = row("실기 데이터 저장 폴더", self.output_var,
-                                                     lambda: self._browse_dir(self.output_var))
 
         options = ttk.Frame(frame)
         options.pack(fill="x", pady=(6, 8))
-        ttk.Label(options, text="실제 장착 그리퍼", width=20).pack(side="left")
+        ttk.Label(options, text="장착 구성", width=20).pack(side="left")
         label = next((key for key, value in LABELS.items() if value == initial_tool), "mDPG")
         self.tool_var = tk.StringVar(value=label)
         self.tool_combo = ttk.Combobox(options, textvariable=self.tool_var,
@@ -104,12 +119,22 @@ class FrontRealGui:
                                     variable=self.profile_vars[name])
             check.pack(side="left", padx=(0, 18))
             self.profile_checks.append(check)
+        ttk.Label(profiles, text="F2 배속").pack(side="left", padx=(0, 6))
+        speed_labels = [f"{scale:.2f}×" for scale in F2_SPEED_SCALES]
+        self.f2_speed_var = tk.StringVar(value=speed_labels[0])
+        self.f2_speed_combo = ttk.Combobox(profiles, textvariable=self.f2_speed_var,
+                                           values=speed_labels, state="readonly", width=7)
+        self.f2_speed_combo.pack(side="left")
+        self.profile_vars[F2_PROFILE].trace_add("write", lambda *_args: self._set_f2_speed_field())
 
-        geometry = ttk.LabelFrame(frame, text="실제 공간 측정값 · DR_BASE 좌표계", padding=8)
+        geometry = ttk.LabelFrame(frame, text="공간 설정 · DR_BASE 좌표계", padding=8)
         geometry.pack(fill="x", pady=(0, 8))
         measures = ttk.Frame(geometry)
         measures.pack(fill="x")
-        self.y_min_var, self.y_max_var, self.z_var = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        y_min, y_max, table_z = _workspace_defaults(source_dir)
+        self.y_min_var = tk.StringVar(value=y_min)
+        self.y_max_var = tk.StringVar(value=y_max)
+        self.z_var = tk.StringVar(value=table_z)
         self.geometry_entries = []
         for title, var in (("Y 최소 mm", self.y_min_var), ("Y 최대 mm", self.y_max_var),
                            ("작업대 상면 Z mm", self.z_var)):
@@ -117,7 +142,7 @@ class FrontRealGui:
             entry = ttk.Entry(measures, textvariable=var, width=11)
             entry.pack(side="left", padx=(0, 17))
             self.geometry_entries.append(entry)
-        ttk.Label(geometry, text="총폭 400 mm만으로는 경계 위치를 알 수 없습니다. 실제 측정한 세 값을 입력하세요.",
+        ttk.Label(geometry, text=f"Y 경계를 한쪽만 지정하면 폭 {MAX_LATERAL_SPAN_MM:g} mm로 반대쪽을 계산합니다.",
                   foreground="#7d4b13").pack(anchor="w", pady=(5, 0))
 
         mount = ttk.Frame(frame)
@@ -131,18 +156,11 @@ class FrontRealGui:
         ttk.Label(mount, text="RPY rad").pack(side="left")
         self.mount_rpy_entry = ttk.Entry(mount, textvariable=self.mount_rpy_var, width=18)
         self.mount_rpy_entry.pack(side="left", padx=(5, 10))
-        ttk.Label(frame, text="mDPG 장착 변환은 실제 측정값을 입력하세요.", foreground="#7d4b13").pack(
+        ttk.Label(frame, text="mDPG 모델 기본값은 XYZ와 RPY 각각 0 0 0입니다.", foreground="#7d4b13").pack(
             anchor="w", pady=(0, 7))
 
-        self.tool_confirmed = tk.BooleanVar(value=False)
-        self.obstacles_confirmed = tk.BooleanVar(value=False)
-        check1 = ttk.Checkbutton(frame, variable=self.tool_confirmed,
-                                 text="실제 그리퍼·어댑터 장착 위치가 입력한 모델과 일치함을 확인")
-        check1.pack(anchor="w")
-        check2 = ttk.Checkbutton(frame, variable=self.obstacles_confirmed,
-                                 text="전방·하부·케이블 등 나머지 장애물을 확인하고 작업 영역을 비움")
-        check2.pack(anchor="w", pady=(0, 9))
-        self.operator_checks = [check1, check2]
+        self._set_mount_fields()
+        self.tool_var.trace_add("write", lambda *_args: self._set_mount_fields())
 
         actions = ttk.Frame(frame)
         actions.pack(fill="x", pady=(0, 8))
@@ -158,6 +176,24 @@ class FrontRealGui:
             side="left", fill="x", expand=True, padx=(15, 8))
         self.progress_label = ttk.Label(actions, text="0 / 0")
         self.progress_label.pack(side="left")
+
+        storage = ttk.LabelFrame(frame, text="데이터 저장", padding=8)
+        storage.pack(fill="x", pady=(0, 8))
+        default_output = Path.cwd() / "results" / f"{date.today():%Y%m%d}_A0509_Real"
+        self.output_var = tk.StringVar(value=str(default_output))
+        self.output_entry, self.output_button = row(
+            "세션 폴더", self.output_var, lambda: self._browse_dir(self.output_var), parent=storage)
+        destination = ttk.Frame(storage)
+        destination.pack(fill="x")
+        ttk.Label(destination, text="수집 블록", width=20).pack(side="left")
+        self.collection_var = tk.StringVar(value=REAL_COLLECTIONS[0])
+        self.collection_combo = ttk.Combobox(destination, textvariable=self.collection_var,
+                                             values=REAL_COLLECTIONS, state="readonly", width=13)
+        self.collection_combo.pack(side="left")
+        self.initialize_button = ttk.Button(destination, text="폴더 구조 만들기", command=self._initialize_session)
+        self.initialize_button.pack(side="right")
+        ttk.Label(storage, text="100 Hz 저장 · 관절 위치·속도, 관절 추정·모터·중력 토크").pack(
+            anchor="w", pady=(5, 0))
 
         self.status_var = tk.StringVar(value=(
             "실제 측정값을 입력하고 1. 실기 경로 검증을 누르세요."
@@ -177,11 +213,10 @@ class FrontRealGui:
         self.log = tk.Text(frame, height=7, state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True)
         self._append("이 창은 실제 로봇을 움직입니다. 준비 이동은 전체 배치에서 한 번만 실행합니다.\n")
-        for variable in (self.source_var, self.scene_var, self.output_var,
+        for variable in (self.source_var, self.scene_var, self.output_var, self.collection_var, self.f2_speed_var,
                          self.tool_var, self.repeats_var, self.domain_var,
                          self.y_min_var, self.y_max_var, self.z_var,
                          self.mount_xyz_var, self.mount_rpy_var,
-                         self.tool_confirmed, self.obstacles_confirmed,
                          *self.profile_vars.values()):
             variable.trace_add("write", lambda *_args: self._invalidate())
         if parent is None:
@@ -195,10 +230,28 @@ class FrontRealGui:
         self.log.configure(state="disabled")
 
     def _browse_dir(self, variable) -> None:
-        path = self.filedialog.askdirectory(initialdir=variable.get())
+        try:
+            current = Path(variable.get()).expanduser()
+        except RuntimeError:
+            current = Path.cwd()
+        initial_dir = next((folder for folder in (current, *current.parents) if folder.is_dir()), Path.cwd())
+        path = self.filedialog.askdirectory(parent=self.root, initialdir=initial_dir)
         if path:
             variable.set(path)
-            self._invalidate()
+
+    def _output_path(self) -> Path:
+        path = self.output_var.get().strip()
+        if not path:
+            raise ValueError("데이터를 저장할 세션 폴더를 지정하세요.")
+        return Path(path).expanduser().resolve()
+
+    def _initialize_session(self) -> None:
+        try:
+            path = initialize_real_session(self._output_path())
+        except (OSError, RuntimeError, ValueError) as error:
+            self.status_var.set(f"저장 폴더 확인 · {error}")
+            return
+        self.status_var.set(f"세션 폴더 준비 완료 · {path}")
 
     def _browse_scene(self) -> None:
         path = self.filedialog.askopenfilename(
@@ -219,15 +272,37 @@ class FrontRealGui:
             raise ValueError("장착 변환은 공백으로 구분한 숫자 3개여야 합니다")
         return values
 
+    def _set_mount_fields(self, *, busy: bool = False) -> None:
+        state = "normal" if not busy and LABELS.get(self.tool_var.get()) == "mdpg_1s1" else "disabled"
+        self.mount_xyz_entry.configure(state=state)
+        self.mount_rpy_entry.configure(state=state)
+
+    def _set_f2_speed_field(self, *, busy: bool = False) -> None:
+        state = "disabled" if busy or not self.profile_vars[F2_PROFILE].get() else "readonly"
+        self.f2_speed_combo.configure(state=state)
+
+    def _workspace_geometry(self) -> tuple[float, float, float]:
+        y_min = self.y_min_var.get().strip()
+        y_max = self.y_max_var.get().strip()
+        table_z = self.z_var.get().strip()
+        if not (y_min or y_max) or not table_z:
+            raise ValueError("DR_BASE 기준 Y 경계 한쪽 이상과 작업대 상면 Z를 입력하세요.")
+        low = float(y_min) if y_min else float(y_max) - MAX_LATERAL_SPAN_MM
+        high = float(y_max) if y_max else low + MAX_LATERAL_SPAN_MM
+        return low, high, float(table_z)
+
     def _set_busy(self, busy: bool, *, executing: bool = False) -> None:
         state = "disabled" if busy else "normal"
         for widget in (self.source_entry, self.source_button, self.scene_entry,
                        self.scene_button, self.output_entry, self.output_button,
-                       self.repeat_box, self.domain_entry, self.mount_xyz_entry,
-                       self.mount_rpy_entry, *self.geometry_entries,
-                       *self.profile_checks, *self.operator_checks, self.validate_button):
+                       self.initialize_button,
+                       self.repeat_box, self.domain_entry, *self.geometry_entries,
+                       *self.profile_checks, self.validate_button):
             widget.configure(state=state)
+        self._set_mount_fields(busy=busy)
+        self._set_f2_speed_field(busy=busy)
         self.tool_combo.configure(state="disabled" if busy or self.lock_tool else "readonly")
+        self.collection_combo.configure(state="disabled" if busy else "readonly")
         self.stop_button.configure(state="normal" if executing else "disabled")
         self.start_button.configure(state="disabled" if busy or not self.preflight_ready else "normal")
 
@@ -239,6 +314,7 @@ class FrontRealGui:
             scene = Path(self.scene_var.get()).expanduser()
             if not scene.is_file():
                 raise ValueError("현장 환경을 반영한 충돌 검사 장면 XML을 선택하세요.")
+            y_min, y_max, table_z = self._workspace_geometry()
             tool = LABELS[self.tool_var.get()]
             mount_xyz = mount_rpy = (0.0, 0.0, 0.0)
             if tool == "mdpg_1s1":
@@ -247,23 +323,25 @@ class FrontRealGui:
             arguments = {
                 "source_dir": Path(self.source_var.get()),
                 "arm_scene": scene,
-                "output_dir": Path(self.output_var.get()),
+                "output_dir": self._output_path(),
+                "collection": self.collection_var.get(),
                 "tool": tool,
                 "profiles": tuple(name for name in PROFILE_NAMES if self.profile_vars[name].get()),
+                "f2_speed_scale": float(self.f2_speed_var.get().removesuffix("×")),
                 "repeats": int(self.repeats_var.get()),
-                "corridor_y_min_mm": float(self.y_min_var.get()),
-                "corridor_y_max_mm": float(self.y_max_var.get()),
-                "lower_obstacle_top_z_mm": float(self.z_var.get()),
+                "corridor_y_min_mm": y_min,
+                "corridor_y_max_mm": y_max,
+                "lower_obstacle_top_z_mm": table_z,
                 "mdpg_mount_xyz_m": mount_xyz,
                 "mdpg_mount_rpy_rad": mount_rpy,
-                "physical_tool_confirmed": self.tool_confirmed.get(),
-                "other_obstacles_clear_confirmed": self.obstacles_confirmed.get(),
+                "physical_tool_confirmed": None,
+                "other_obstacles_clear_confirmed": None,
             }
-        except (ValueError, KeyError) as error:
+        except (OSError, RuntimeError, ValueError, KeyError) as error:
             self.status_var.set(f"입력값 확인: {error}")
             return
         self._set_busy(True)
-        self.status_var.set("MuJoCo 모델과 입력한 실제 공간 측정값을 검증 중…")
+        self.status_var.set("MuJoCo 모델에서 지정한 작업 공간과 경로를 검증 중…")
 
         def work():
             try:
@@ -278,24 +356,21 @@ class FrontRealGui:
     def _start(self) -> None:
         if not self.preflight_ready or self.preflight is None:
             return
-        if not self.messagebox.askyesno(
-                "실제 로봇 동작 확인",
-                "실제 A0509가 움직입니다. 현재 시작 자세, 장착 도구, 작업영역과 정지 버튼을 현장에서 확인했습니까?\n"
-                "준비 이동 1회 후 선택한 F 경로를 순서대로 실행합니다."):
-            return
         try:
             domain = int(self.domain_var.get())
             if domain < 0:
                 raise ValueError("Real ROS_DOMAIN_ID는 0 이상이어야 합니다")
-        except ValueError as error:
+            report = json.loads(self.preflight.read_text(encoding="utf-8"))
+            destination = Path(report["session_dir"]) / report["collection"]
+        except (OSError, ValueError, KeyError) as error:
             self.status_var.set(str(error))
             return
-        report = json.loads(self.preflight.read_text(encoding="utf-8"))
         self.stop_event.clear()
         self.progress_var.set(0)
         self.progress_label.configure(text=f"0 / {1 + len(report['profiles']) * report['repeats_per_profile']}")
         self._set_busy(True, executing=True)
         self.status_var.set("실제 로봇 실행 중. 각 구간의 RT 데이터를 저장합니다.")
+        self._append(f"수집 위치 · {destination}\n")
         path = self.preflight
 
         def work():
@@ -329,9 +404,11 @@ class FrontRealGui:
                         self.table.set(name, "y", str(check["model_y_mm"]))
                         self.table.set(name, "z", f"{check['minimum_model_z_mm']:.1f}")
                     self._append(f"검증 보고서: {self.preflight}\n")
+                    y_min, y_max = report["corridor_y_mm"]
+                    self._append(f"DR_BASE 작업 공간 · Y {y_min:g}~{y_max:g} mm · 작업대 Z {report['lower_obstacle_top_z_mm']:g} mm\n")
+                    if speed := report.get("f2_speed"):
+                        self._append(f"F2 · {speed['applied_scale']:.2f}× · {speed['duration_s']:g}초/회\n")
                     self._append(f"필요한 시작 관절각 (deg): {report['required_start_joint_deg']}\n")
-                    if report.get("operator_blocker"):
-                        self._append(f"작업자 확인 필요: {report['operator_blocker']}\n")
                     self.status_var.set("실기 실행 준비됨" if self.preflight_ready else "실기 차단: 보고서의 경로별 이유를 확인하세요.")
                     self._set_busy(False)
                 elif kind == "progress":
@@ -372,7 +449,7 @@ def main(argv=None) -> int:
     from rclpy.utilities import remove_ros_args
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tool", choices=("ag145", "mdpg_1s1"), default="mdpg_1s1")
+    parser.add_argument("--tool", choices=LABELS.values(), default="mdpg_1s1")
     parser.add_argument("--lock-tool", action="store_true")
     parser.add_argument("--mount-xyz", default="0 0 0")
     parser.add_argument("--mount-rpy", default="0 0 0")

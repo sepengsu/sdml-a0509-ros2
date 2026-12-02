@@ -1,6 +1,6 @@
 """Virtual mode launch: A0509 + emulator."""
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -92,10 +92,9 @@ def generate_launch_description():
             default_value=str(DEFAULT_VIRTUAL_DOMAIN_ID),
             description="ROS domain for the Virtual controller",
         ),
-        GroupAction([
-            SetEnvironmentVariable("ROS_DOMAIN_ID", virtual_domain),
-            pick_and_place_launch,
-            jog_string_bridge,
-            jogging_node,
-        ]),
+        SetEnvironmentVariable("ROS_DOMAIN_ID", virtual_domain),
+        # Delayed controller spawners need arguments declared by the included launches.
+        pick_and_place_launch,
+        jog_string_bridge,
+        jogging_node,
     ])

@@ -13,7 +13,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from .lr_trajectory import _scene_path
-from .trajectory import load_trajectory
+from .trajectory import Trajectory, load_trajectory
 
 
 TRAJECTORIES = ("setup_10cm", "f1_slow_forward", "f2_medium_forward",
@@ -134,7 +134,8 @@ def audit_front_grippers(trajectory_dir: Path, scene_dir: Path, *,
                          mdpg_mount_xyz_m=(0.0, 0.0, 0.0),
                          mdpg_mount_rpy_rad=(0.0, 0.0, 0.0),
                          arm_scene: Path | None = None,
-                         tools=("ag145", "mdpg_1s1")) -> dict:
+                         tools=("ag145", "mdpg_1s1"),
+                         trajectory_overrides: dict[str, Trajectory] | None = None) -> dict:
     from a0509_dynamics_experiment.simulation_executor import MujocoObserver
     from .lr_trajectory import simulate_cycle
 
@@ -152,8 +153,9 @@ def audit_front_grippers(trajectory_dir: Path, scene_dir: Path, *,
                                                    (corridor_y_min_mm, corridor_y_max_mm)) or
                                           not 0 < corridor_y_max_mm - corridor_y_min_mm <= MAX_LATERAL_SPAN_MM):
         raise ValueError("lateral corridor must have a finite width at most 400 mm")
-    trajectories = {name: load_trajectory(trajectory_dir / f"a0509_front_{name}.json")
-                    for name in TRAJECTORIES}
+    overrides = trajectory_overrides or {}
+    trajectories = {name: overrides[name] if name in overrides else
+                    load_trajectory(trajectory_dir / f"a0509_front_{name}.json") for name in TRAJECTORIES}
     scenes = _build_scenes(scene_dir, mdpg_mount_xyz_m, mdpg_mount_rpy_rad,
                            arm_scene=arm_scene, tools=tools)
     report = {
