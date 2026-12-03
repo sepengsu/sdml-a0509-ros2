@@ -72,7 +72,7 @@ def main(argv=None) -> int:
         tabs.select(real_tab if options.tab == "real" else virtual_tab)
 
         def close():
-            if real.worker is not None and real.worker.is_alive():
+            if real.busy:
                 tabs.select(real_tab)
                 real._close()
             else:

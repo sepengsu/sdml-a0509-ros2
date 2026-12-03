@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -69,6 +70,15 @@ class FrontToolSelectionTests(unittest.TestCase):
                     self.assertEqual(model.dof_damping.tolist(), baseline.dof_damping.tolist())
                     if tool == "none":
                         self.assertEqual(model.body_mass.tolist(), baseline.body_mass.tolist())
+                    else:
+                        body_name, yaw = {"ag145": ("ag145_base_link", 135),
+                                          "mdpg_1s1": ("mdpg_base_link", 45)}[tool]
+                        mount = model.body(body_name)
+                        half_angle = math.radians(yaw) / 2
+                        quaternion = (math.cos(half_angle), 0, 0, math.sin(half_angle))
+                        self.assertEqual(int(mount.parentid[0]), model.body("link_6").id)
+                        for actual, expected in zip(mount.quat, quaternion):
+                            self.assertAlmostEqual(actual, expected)
                     for trial in manifest["completed_trials"]:
                         counts = {0: 0, 1: 0, 2: 0, 3: 0}
                         with gzip.open(trial["samples_file"], "rt", encoding="utf-8") as stream:

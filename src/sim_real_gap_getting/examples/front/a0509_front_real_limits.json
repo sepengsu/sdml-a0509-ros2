@@ -1,0 +1,245 @@
+{
+  "reference_model": "dsr_description2/mujoco_models/a0509/scene.xml",
+  "reference_model_sha256": "37915eb195272e1728a83dd051fa20a9df3c68c1c080239b1ef4b395d6a03ab3",
+  "source_sha256": {
+    "setup_10cm": "3e7ee71bbe4d16b58f12992fd63bd853b2718ab9ae9fe1a47fa3dd21257ed687",
+    "f1_slow_forward": "0e419806ca6e5babaf3a1b6f07272d799d4371a0181bafcb9650d9dc178d8600",
+    "f2_medium_forward": "d7eafb0b01d0288f6769f8dbed52e55c26ef798ed2e3548c6d1ccf8cb1e3231d",
+    "f3_front_postures": "32de06e6e79ed0c42d16726451a6bdc7d9cffe19070cb68c99f4e70eea6eab41",
+    "f4_wrist_and_holds": "257d4111281876792b99a09326df3187abf13f30eff7093eada76572e06e56b2"
+  },
+  "mdpg_mount_xyz_m": [
+    0,
+    0,
+    0
+  ],
+  "mdpg_mount_rpy_rad": [
+    0,
+    0,
+    0
+  ],
+  "tools": {
+    "none": {
+      "setup_10cm": {
+        "model_y_mm": [
+          -77.89,
+          251.99
+        ],
+        "minimum_model_z_mm": 575.42,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "return_home": {
+        "model_y_mm": [
+          -77.89,
+          251.99
+        ],
+        "minimum_model_z_mm": 575.42,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f1_slow_forward": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f3_front_postures": {
+        "model_y_mm": [
+          -77.92,
+          259.82
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f4_wrist_and_holds": {
+        "model_y_mm": [
+          -83.63,
+          251.98
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward@1.25": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      },
+      "f2_medium_forward@1.4": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 632.97,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      }
+    },
+    "ag145": {
+      "setup_10cm": {
+        "model_y_mm": [
+          -142.69,
+          251.99
+        ],
+        "minimum_model_z_mm": 405.75,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "return_home": {
+        "model_y_mm": [
+          -142.69,
+          251.99
+        ],
+        "minimum_model_z_mm": 405.75,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f1_slow_forward": {
+        "model_y_mm": [
+          -142.69,
+          251.98
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward": {
+        "model_y_mm": [
+          -142.69,
+          251.98
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f3_front_postures": {
+        "model_y_mm": [
+          -142.69,
+          259.82
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f4_wrist_and_holds": {
+        "model_y_mm": [
+          -142.69,
+          251.98
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward@1.25": {
+        "model_y_mm": [
+          -142.69,
+          251.98
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      },
+      "f2_medium_forward@1.4": {
+        "model_y_mm": [
+          -142.69,
+          251.98
+        ],
+        "minimum_model_z_mm": 476.02,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      }
+    },
+    "mdpg_1s1": {
+      "setup_10cm": {
+        "model_y_mm": [
+          -77.89,
+          251.99
+        ],
+        "minimum_model_z_mm": 506.06,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "return_home": {
+        "model_y_mm": [
+          -77.89,
+          251.99
+        ],
+        "minimum_model_z_mm": 506.06,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f1_slow_forward": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f3_front_postures": {
+        "model_y_mm": [
+          -77.92,
+          259.82
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f4_wrist_and_holds": {
+        "model_y_mm": [
+          -83.63,
+          251.98
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": true
+      },
+      "f2_medium_forward@1.25": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      },
+      "f2_medium_forward@1.4": {
+        "model_y_mm": [
+          -77.92,
+          251.98
+        ],
+        "minimum_model_z_mm": 563.93,
+        "model_contact_steps": 0,
+        "tracking_passed": false
+      }
+    }
+  }
+}

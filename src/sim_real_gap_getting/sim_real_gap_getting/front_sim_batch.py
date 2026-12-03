@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 
@@ -22,6 +23,8 @@ from .front_trajectory import PROFILE_NAMES
 INPUT_FILES = ("a0509_front_setup_10cm.json",
                *(f"a0509_front_{profile}.json" for profile in PROFILE_NAMES))
 TOOL_CHOICES = ("none", "ag145", "mdpg_1s1", "both")
+AG145_FRONT_SIM_MOUNT_RPY_RAD = (0.0, 0.0, 3 * math.pi / 4)
+MDPG_FRONT_SIM_MOUNT_RPY_RAD = (0.0, 0.0, math.pi / 4)
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -74,6 +77,10 @@ def collect_front_batch(source_dir: Path, output_dir: Path, *,
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "result": "running",
     }
+    if "ag145" in tools:
+        manifest["ag145_mount_rpy_rad"] = list(AG145_FRONT_SIM_MOUNT_RPY_RAD)
+    if "mdpg_1s1" in tools:
+        manifest["mdpg_mount_rpy_rad"] = list(MDPG_FRONT_SIM_MOUNT_RPY_RAD)
     _write_json(manifest_path, manifest)
 
     def emit(event: str, **fields):
@@ -84,8 +91,10 @@ def collect_front_batch(source_dir: Path, output_dir: Path, *,
         if stop_requested is not None and stop_requested():
             raise RuntimeError("batch stopped by user")
         emit("audit_start", message="Checking selected tool models and all four paths")
-        clearance = audit_front_grippers(input_dir, run_dir / "models",
-                                         arm_scene=arm_scene, tools=tools)
+        clearance = audit_front_grippers(
+            input_dir, run_dir / "models", arm_scene=arm_scene, tools=tools,
+            ag145_mount_rpy_rad=AG145_FRONT_SIM_MOUNT_RPY_RAD,
+            mdpg_mount_rpy_rad=MDPG_FRONT_SIM_MOUNT_RPY_RAD)
         audit_file = input_dir / "a0509_front_gripper_clearance.json"
         _write_json(audit_file, clearance)
         if clearance["status"] != "model_preflight_passed_physical_unverified":

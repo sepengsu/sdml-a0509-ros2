@@ -122,7 +122,8 @@ def _compatible_stl(path: Path, output_dir: Path, target_faces: int = 8_000) -> 
 def build_ag145_scene(output: str | Path, arm_scene: str | Path | None = None,
                       gripper_urdf: str | Path | None = None,
                       grasp_angle_rad: float | None = None,
-                      include_visuals: bool = True) -> Path:
+                      include_visuals: bool = True, *,
+                      mount_rpy_rad: tuple[float, float, float] = AG145_MOUNT_RPY) -> Path:
     """Write a self-contained XML that references installed mesh assets."""
     if grasp_angle_rad is not None and (not math.isfinite(grasp_angle_rad)
                                         or not 0 < grasp_angle_rad <= 0.93):
@@ -179,7 +180,7 @@ def build_ag145_scene(output: str | Path, arm_scene: str | Path | None = None,
             children[parent.attrib["link"]].append((joint, child.attrib["link"]))
 
     mount = ET.SubElement(flange, "body", name="ag145_base_link", pos="0 0 0",
-                          quat=_urdf_quat(" ".join(str(x) for x in AG145_MOUNT_RPY)))
+                          quat=_urdf_quat(" ".join(str(x) for x in mount_rpy_rad)))
     # Total gripper mass is from the manufacturer. Inertia uses a coarse box
     # envelope because the repository URDF supplies no calibrated inertials.
     ET.SubElement(mount, "inertial", pos="0 0 0.10", mass=str(AG145_MASS_KG),

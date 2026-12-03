@@ -19,22 +19,32 @@ import signal
 import threading
 import time
 
-from .rt_check import FIELDS, inspect_topics, validate_values
+from .rt_check import FIELDS, TIME_STAMP_TOPIC, TIME_STAMP64_TOPIC, inspect_topics, validate_values
 from .trajectory import GRIPPER_TYPES, Point, load_trajectory, resample_uniform
 
 PERIOD_S = 0.01
 SERVO_TIME_S = 0.03  # Above the 10 ms send period and recent 25 ms controller minimum.
 MAX_LATE_S = 0.003
+STANDARD_SERVO_MAX_LATE_S = PERIOD_S / 2.0
 MAX_FEEDBACK_AGE_S = 0.1
 MAX_TRACKING_ERROR_RAD = 0.08
+POSE_TOLERANCE_RAD = 0.02
+STATIONARY_SPEED_RAD_S = 0.03
 MAX_COMMAND_VELOCITY_DEG_S = 30.0
 MAX_COMMAND_ACCELERATION_DEG_S2 = 30.0
 RT_INPUT_LOSS_COUNT = 50  # 0.5 s controller watchdog; software feedback guard is 0.1 s.
+SERVOJ_TOPIC = "/servoj_stream"
+SERVOJ_RT_TOPIC = "/servoj_rt_stream"
+
+
+def _peak_joint_rates(samples: tuple[Point, ...]) -> tuple[float, float]:
+    peak_v = max(abs(math.degrees(value)) for point in samples for value in point.dq_rad_s)
+    peak_a = max(abs(math.degrees(value)) for point in samples for value in point.ddq_rad_s2)
+    return peak_v, peak_a
 
 
 def validate_real_setpoint_limits(samples: tuple[Point, ...]) -> None:
-    peak_v = max(abs(math.degrees(value)) for point in samples for value in point.dq_rad_s)
-    peak_a = max(abs(math.degrees(value)) for point in samples for value in point.ddq_rad_s2)
+    peak_v, peak_a = _peak_joint_rates(samples)
     if peak_v > MAX_COMMAND_VELOCITY_DEG_S or peak_a > MAX_COMMAND_ACCELERATION_DEG_S2:
         raise ValueError("real practice is limited to 30 deg/s and 30 deg/s² per joint")
 
@@ -55,6 +65,9 @@ def validate_real_plan(trajectory, gripper_type: str, *, supervised_trial: bool 
         scene_path = Path(report["arm_scene"]).resolve()
         if hashlib.sha256(scene_path.read_bytes()).hexdigest() != report["arm_scene_sha256"]:
             raise ValueError("collision scene differs from physical preflight")
+        if audit_sha := report.get("model_audit_sha256"):
+            if hashlib.sha256(Path(report["model_audit"]).read_bytes()).hexdigest() != audit_sha:
+                raise ValueError("stored path limits differ from the prepared run")
         entry = next((item for item in report["files"].values()
                       if Path(item["path"]).resolve() == trajectory.source.resolve()), None)
         if entry is None or entry["sha256"] != hashlib.sha256(trajectory.source.read_bytes()).hexdigest():
@@ -67,6 +80,17 @@ def validate_real_plan(trajectory, gripper_type: str, *, supervised_trial: bool 
     samples = resample_uniform(trajectory, 100)
     validate_real_setpoint_limits(samples)
     return samples
+
+
+def _motion_needed(samples: tuple[Point, ...], position_deg, velocity_deg, *, skip_if_at_goal: bool) -> bool:
+    if max(abs(math.radians(value)) for value in velocity_deg) > STATIONARY_SPEED_RAD_S:
+        raise RuntimeError("real robot must be stationary before execution")
+    position = tuple(math.radians(value) for value in position_deg)
+    if skip_if_at_goal and max(abs(q - target) for q, target in zip(position, samples[-1].q_rad)) <= POSE_TOLERANCE_RAD:
+        return False
+    if max(abs(q - target) for q, target in zip(position, samples[0].q_rad)) > POSE_TOLERANCE_RAD:
+        raise RuntimeError("real joint pose differs from JSON start by over 0.02 rad")
+    return True
 
 
 def _call(node, service_type, name: str, *, require_success: bool = True,
@@ -134,20 +158,52 @@ def _request_quick_stop(node) -> None:
 def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
             supervised_trial: bool = False, operator_confirmed: bool | None = None,
             experiment_id: str | None = None,
-            profile_name: str | None = None, repeat_index: int | None = None) -> Path:
+            profile_name: str | None = None, repeat_index: int | None = None,
+            skip_if_at_goal: bool = False) -> Path:
     import rclpy
     from rclpy.node import Node
-    from std_msgs.msg import Float32MultiArray
-    from dsr_msgs2.msg import ServojRtStream
+    from std_msgs.msg import Float32MultiArray, Float64
+    from dsr_msgs2.msg import ServojRtStream, ServojStream
     from dsr_msgs2.srv import GetRobotMode, GetRobotState, GetRobotSystem
 
     trajectory = load_trajectory(trajectory_file)
     samples = validate_real_plan(trajectory, gripper_type,
                                  supervised_trial=supervised_trial)
+    # The Data Getter uses the regular servo command channel and reads RT telemetry.
+    standard_servo = supervised_trial
+    command_topic = SERVOJ_TOPIC if standard_servo else SERVOJ_RT_TOPIC
+    other_command_topic = SERVOJ_RT_TOPIC if standard_servo else SERVOJ_TOPIC
+    command_type = ServojStream if standard_servo else ServojRtStream
+    lateness_limit = STANDARD_SERVO_MAX_LATE_S if standard_servo else MAX_LATE_S
+    if standard_servo:
+        peak_velocity, peak_acceleration = _peak_joint_rates(samples)
+        # The standard Doosan servo uses positive limits instead of signed derivatives.
+        servo_velocity_limit = min(MAX_COMMAND_VELOCITY_DEG_S, max(2.0, 2.0 * peak_velocity))
+        servo_acceleration_limit = min(MAX_COMMAND_ACCELERATION_DEG_S2, max(4.0, 2.0 * peak_acceleration))
+
+    def make_command(point: Point):
+        command = command_type()
+        command.pos = [math.degrees(value) for value in point.q_rad]
+        command.time = SERVO_TIME_S
+        if standard_servo:
+            command.vel = [servo_velocity_limit] * 6
+            command.acc = [servo_acceleration_limit] * 6
+            command.mode = 0  # DR_SERVO_OVERRIDE
+        else:
+            command.vel = [math.degrees(value) for value in point.dq_rad_s]
+            command.acc = [math.degrees(value) for value in point.ddq_rad_s2]
+        return command
+
     report = inspect_topics(timeout_s=3.0)
     if not report["all_fields_available"]:
         missing = [field for field, item in report["fields"].items() if item["status"] != "ok"]
         raise RuntimeError(f"real RT preflight failed: {', '.join(missing)}")
+    stamp = report["fields"]["time_stamp"]
+    timestamp_topic = TIME_STAMP64_TOPIC if stamp["source"] == TIME_STAMP64_TOPIC else TIME_STAMP_TOPIC
+    # At 2**17 seconds the spacing between Float32 values is 15.625 ms.
+    if stamp["source"] == TIME_STAMP_TOPIC and stamp["values"][0] >= 2**17:
+        raise RuntimeError("Float32 RT time_stamp cannot resolve 10 ms feedback. "
+                           "Restart the updated real controller to publish /rt_topic/time_stamp64.")
 
     folder = Path(output_dir).expanduser().resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -162,24 +218,30 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
         "profile_name": profile_name,
         "repeat_index": repeat_index,
         "source": "real",
-        "control_mode": "servoj_rt",
+        "control_mode": "servoj" if standard_servo else "servoj_rt",
+        "command_topic": command_topic,
         "torque_signal_ground_truth_verified": False,
         "torque_signal_note": "actual_joint_torque is a controller estimate; characterize before dynamics-gap ground truth use",
         "supervised_trial": supervised_trial,
         "physical_tool_confirmed_by_operator": operator_confirmed,
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "rate_hz": 100,
-        "rt_input_period_s": PERIOD_S,
-        "rt_input_loss_count": RT_INPUT_LOSS_COUNT,
+        "rt_timestamp_topic": timestamp_topic,
         "initial_hold_command_sent": False,
         "servo_time_s": SERVO_TIME_S,
         "setpoints_planned": len(samples),
         "setpoints_sent": 0,
         "samples_file": str(samples_path),
+        "lateness_limit_s": lateness_limit,
         "max_lateness_s": 0.0,
         "max_tracking_error_rad": 0.0,
         "result": "not_started",
     }
+    if standard_servo:
+        record.update(servo_velocity_limit_deg_s=servo_velocity_limit,
+                      servo_acceleration_limit_deg_s2=servo_acceleration_limit)
+    else:
+        record.update(rt_input_period_s=PERIOD_S, rt_input_loss_count=RT_INPUT_LOSS_COUNT)
     stop_requested = threading.Event()
     old_handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
 
@@ -196,7 +258,7 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
     last_stamp = None
     stamp_arrivals = []
 
-    def on_field(message: Float32MultiArray, field: str):
+    def on_field(message: Float32MultiArray | Float64, field: str):
         nonlocal stamps_seen, last_stamp
         try:
             if field == "robot_state":
@@ -216,8 +278,11 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
     subscriptions = [node.create_subscription(
         Float32MultiArray, f"/rt_topic/{field}",
         lambda message, field=field: on_field(message, field), 10)
-        for field in (*FIELDS, "robot_state")]
-    publisher = node.create_publisher(ServojRtStream, "/servoj_rt_stream", 10)
+        for field in (*FIELDS, "robot_state") if field != "time_stamp"]
+    timestamp_type = Float64 if timestamp_topic == TIME_STAMP64_TOPIC else Float32MultiArray
+    subscriptions.append(node.create_subscription(
+        timestamp_type, timestamp_topic, lambda message: on_field(message, "time_stamp"), 10))
+    publisher = node.create_publisher(command_type, command_topic, 1 if standard_servo else 10)
     sent_any = False
     session_reconfigured = False
     try:
@@ -245,59 +310,60 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
             raise RuntimeError("robot left STANDBY before execution")
         position = latest["actual_joint_position"][1]
         velocity = latest["actual_joint_velocity"][1]
-        if max(abs(math.radians(position[i]) - samples[0].q_rad[i]) for i in range(6)) > 0.02:
-            raise RuntimeError("real joint pose differs from JSON start by over 0.02 rad")
-        if max(abs(math.radians(value)) for value in velocity) > 0.03:
-            raise RuntimeError("real robot must be stationary before execution")
+        if stop_requested.is_set():
+            raise RuntimeError("operator requested stop before streaming")
+        if not _motion_needed(samples, position, velocity, skip_if_at_goal=skip_if_at_goal):
+            record["motion_skipped"] = "already_at_goal"
+            record["result"] = "completed"
+            print("Real robot is already at the requested final pose", flush=True)
+            return record_path
         subscriber_deadline = time.monotonic() + 2.0
         while publisher.get_subscription_count() == 0 and time.monotonic() < subscriber_deadline:
             rclpy.spin_once(node, timeout_sec=0.01)
         if publisher.get_subscription_count() != 1:
-            raise RuntimeError("exactly one real servoj_rt_stream subscriber is required")
-        if len(node.get_publishers_info_by_topic("/servoj_rt_stream")) != 1:
-            raise RuntimeError("another servoj_rt_stream publisher is active")
+            raise RuntimeError(f"exactly one real {command_topic} subscriber is required")
+        if (node.count_publishers(command_topic) != 1 or
+                node.count_publishers(other_command_topic)):
+            raise RuntimeError("another servo command publisher is active")
         if stop_requested.is_set():
             raise RuntimeError("operator requested stop before streaming")
 
-        # The hardware driver owns the RT socket. Its bringup configures output
-        # alone, so the command session must be configured through its services.
-        session_reconfigured = True
-        _set_rt_session(node, streaming=True)
-        first = ServojRtStream()
-        first.pos = [math.degrees(value) for value in samples[0].q_rad]
-        first.vel = [0.0] * 6
-        first.acc = [0.0] * 6
-        first.time = SERVO_TIME_S
-        publisher.publish(first)
-        sent_any = True
-        record["initial_hold_command_sent"] = True
-        # Keep the RT input watchdog fed while the output stream resumes. A
-        # successful configuration service call alone is not controller ACK.
-        feedback_count_before = stamps_seen
-        warmup_deadline = time.monotonic() + 1.0
-        next_warmup_hold = time.monotonic() + PERIOD_S
-        while time.monotonic() < warmup_deadline:
+        if not standard_servo:
+            # The driver starts an RT output session. Collection also requires
+            # configuring the RT input period and its watchdog.
+            session_reconfigured = True
+            _set_rt_session(node, streaming=True)
             if stop_requested.is_set():
-                raise RuntimeError("operator requested stop during RT warmup")
-            rclpy.spin_once(node, timeout_sec=0.001)
-            now = time.monotonic()
-            if now >= next_warmup_hold:
-                if now - next_warmup_hold > MAX_LATE_S:
-                    raise RuntimeError("100 Hz RT warmup hold deadline missed")
-                publisher.publish(first)
-                next_warmup_hold += PERIOD_S
-            if (stamps_seen >= feedback_count_before + 3 and
-                    all(field in latest and now - latest[field][0] <= MAX_FEEDBACK_AGE_S
-                        for field in (*FIELDS, "robot_state"))):
-                break
-        else:
-            raise RuntimeError("RT feedback did not resume after 100 Hz input configuration")
+                raise RuntimeError("operator requested stop before streaming")
+            first = make_command(samples[0])
+            publisher.publish(first)
+            sent_any = True
+            record["initial_hold_command_sent"] = True
+            # Feed the RT input watchdog while the output stream resumes.
+            feedback_count_before = stamps_seen
+            warmup_deadline = time.monotonic() + 1.0
+            next_warmup_hold = time.monotonic() + PERIOD_S
+            while time.monotonic() < warmup_deadline:
+                if stop_requested.is_set():
+                    raise RuntimeError("operator requested stop during RT warmup")
+                rclpy.spin_once(node, timeout_sec=0.001)
+                now = time.monotonic()
+                if now >= next_warmup_hold:
+                    if now - next_warmup_hold > MAX_LATE_S:
+                        raise RuntimeError("100 Hz RT warmup hold deadline missed")
+                    publisher.publish(first)
+                    next_warmup_hold += PERIOD_S
+                if (stamps_seen >= feedback_count_before + 3 and
+                        all(field in latest and now - latest[field][0] <= MAX_FEEDBACK_AGE_S
+                            for field in (*FIELDS, "robot_state"))):
+                    break
+            else:
+                raise RuntimeError("RT feedback did not resume after 100 Hz input configuration")
         if round(latest["robot_state"][1][0]) != 1:
-            raise RuntimeError("robot left STANDBY during RT warmup")
-        if max(abs(math.radians(latest["actual_joint_position"][1][i]) - samples[0].q_rad[i])
-               for i in range(6)) > 0.02:
-            raise RuntimeError("real joint pose changed during RT warmup")
-        print(f"Starting 100 Hz real stream: {trajectory.name}, {len(samples)} setpoints", flush=True)
+            raise RuntimeError("robot left STANDBY before trajectory streaming")
+        _motion_needed(samples, latest["actual_joint_position"][1],
+                       latest["actual_joint_velocity"][1], skip_if_at_goal=False)
+        print(f"Starting 100 Hz real stream on {command_topic}: {trajectory.name}, {len(samples)} setpoints", flush=True)
         stream_stamp_start = stamps_seen
         start = time.monotonic() + PERIOD_S
         for index, point in enumerate(samples):
@@ -308,10 +374,10 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
                 rclpy.spin_once(node, timeout_sec=min(0.001, max(0.0, due - time.monotonic())))
             lateness = time.monotonic() - due
             record["max_lateness_s"] = max(record["max_lateness_s"], lateness)
-            if lateness > MAX_LATE_S:
+            if lateness > lateness_limit:
                 raise RuntimeError(f"100 Hz deadline missed by {lateness:.4f} s at sample {index}")
             if publisher.get_subscription_count() != 1:
-                raise RuntimeError("RT command subscriber changed during execution")
+                raise RuntimeError(f"{command_topic} subscriber changed during execution")
             for field in (*FIELDS, "robot_state"):
                 if field not in latest or time.monotonic() - latest[field][0] > MAX_FEEDBACK_AGE_S:
                     raise RuntimeError(f"RT feedback lost: {field}")
@@ -324,11 +390,7 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
             record["max_tracking_error_rad"] = max(record["max_tracking_error_rad"], error)
             if error > MAX_TRACKING_ERROR_RAD:
                 raise RuntimeError(f"joint tracking error {error:.3f} rad exceeds limit")
-            command = ServojRtStream()
-            command.pos = [math.degrees(value) for value in point.q_rad]
-            command.vel = [math.degrees(value) for value in point.dq_rad_s]
-            command.acc = [math.degrees(value) for value in point.ddq_rad_s2]
-            command.time = SERVO_TIME_S
+            command = make_command(point)
             publisher.publish(command)
             sent_any = True
             record["setpoints_sent"] += 1
@@ -361,25 +423,26 @@ def execute(trajectory_file: str, gripper_type: str, output_dir: str, *,
                 raise RuntimeError("operator requested stop")
             rclpy.spin_once(node, timeout_sec=0.001)
             now = time.monotonic()
-            if now >= next_hold:
+            if not standard_servo and now >= next_hold:
                 if now - next_hold > MAX_LATE_S:
                     raise RuntimeError("100 Hz final hold deadline missed")
                 publisher.publish(command)  # Last setpoint has zero velocity and acceleration.
                 next_hold += PERIOD_S
             for field in (*FIELDS, "robot_state"):
                 if field not in latest or now - latest[field][0] > MAX_FEEDBACK_AGE_S:
-                    raise RuntimeError(f"RT feedback lost during final hold: {field}")
-            if round(latest["robot_state"][1][0]) not in (1, 2):
-                raise RuntimeError("robot entered a non-motion state during final hold")
+                    raise RuntimeError(f"RT feedback lost during final settle: {field}")
+            robot_state = round(latest["robot_state"][1][0])
+            if robot_state not in (1, 2):
+                raise RuntimeError("robot entered a non-motion state during final settle")
             if "actual_joint_position" not in latest or "actual_joint_velocity" not in latest:
                 continue
             if time.monotonic() - latest["actual_joint_position"][0] > MAX_FEEDBACK_AGE_S:
                 raise RuntimeError("RT position feedback lost during final settle")
             actual = latest["actual_joint_position"][1]
             velocity = latest["actual_joint_velocity"][1]
-            if (now - settle_started > 0.05 and
-                    max(abs(math.radians(actual[j]) - final.q_rad[j]) for j in range(6)) < 0.02
-                    and max(abs(math.radians(value)) for value in velocity) < 0.03):
+            if (now - settle_started > 0.05 and (not standard_servo or robot_state == 1) and
+                    max(abs(math.radians(actual[j]) - final.q_rad[j]) for j in range(6)) < POSE_TOLERANCE_RAD
+                    and max(abs(math.radians(value)) for value in velocity) < STATIONARY_SPEED_RAD_S):
                 record["result"] = "completed"
                 print("Real trajectory completed and final pose confirmed", flush=True)
                 return record_path
@@ -430,6 +493,8 @@ def main(argv=None) -> int:
     parser.add_argument("--experiment-id")
     parser.add_argument("--profile-name")
     parser.add_argument("--repeat-index", type=int)
+    parser.add_argument("--skip-if-at-goal", action="store_true",
+                        help="Complete without sending motion when already stationary at the final pose")
     args = parser.parse_args(argv)
     if not args.supervised_trial and not args.operator_confirmed:
         parser.error("physical tool, clear workspace and operator supervision must be confirmed")
@@ -439,7 +504,8 @@ def main(argv=None) -> int:
                        operator_confirmed=True if args.operator_confirmed else None,
                        experiment_id=args.experiment_id,
                        profile_name=args.profile_name,
-                       repeat_index=args.repeat_index)
+                       repeat_index=args.repeat_index,
+                       skip_if_at_goal=args.skip_if_at_goal)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
         print(f"Real execution failed: {error}", flush=True)
         return 2

@@ -12,6 +12,8 @@ import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from a0509_dynamics_experiment.ag145_model import AG145_MOUNT_RPY
+
 from .lr_trajectory import _scene_path
 from .trajectory import Trajectory, load_trajectory
 
@@ -55,7 +57,8 @@ def _add_mdpg_collision_envelope(scene: Path) -> None:
 
 def _build_scenes(scene_dir: Path, mdpg_mount_xyz_m, mdpg_mount_rpy_rad,
                   arm_scene: Path | None = None,
-                  tools=("ag145", "mdpg_1s1")) -> dict[str, Path]:
+                  tools=("ag145", "mdpg_1s1"), *,
+                  ag145_mount_rpy_rad: tuple[float, float, float] = AG145_MOUNT_RPY) -> dict[str, Path]:
     arm = Path(arm_scene).resolve() if arm_scene is not None else _scene_path()
     scene_dir.mkdir(parents=True, exist_ok=True)
     scenes = {}
@@ -64,7 +67,8 @@ def _build_scenes(scene_dir: Path, mdpg_mount_xyz_m, mdpg_mount_rpy_rad,
         scenes["none"] = arm
     if "ag145" in tools:
         from a0509_dynamics_experiment.ag145_model import build_ag145_scene
-        scenes["ag145"] = build_ag145_scene(scene_dir / "ag145_scene.xml", arm_scene=arm)
+        scenes["ag145"] = build_ag145_scene(scene_dir / "ag145_scene.xml", arm_scene=arm,
+                                           mount_rpy_rad=ag145_mount_rpy_rad)
     if "mdpg_1s1" in tools:
         from mdpg_1s1_description.model import build_mdpg_scene
         mdpg = build_mdpg_scene(scene_dir / "mdpg_scene.xml",
@@ -133,8 +137,10 @@ def audit_front_grippers(trajectory_dir: Path, scene_dir: Path, *,
                          corridor_y_max_mm: float | None = None,
                          mdpg_mount_xyz_m=(0.0, 0.0, 0.0),
                          mdpg_mount_rpy_rad=(0.0, 0.0, 0.0),
+                         ag145_mount_rpy_rad: tuple[float, float, float] = AG145_MOUNT_RPY,
                          arm_scene: Path | None = None,
                          tools=("ag145", "mdpg_1s1"),
+                         trajectory_names: tuple[str, ...] = TRAJECTORIES,
                          trajectory_overrides: dict[str, Trajectory] | None = None) -> dict:
     from a0509_dynamics_experiment.simulation_executor import MujocoObserver
     from .lr_trajectory import simulate_cycle
@@ -151,13 +157,14 @@ def audit_front_grippers(trajectory_dir: Path, scene_dir: Path, *,
         raise ValueError("provide both lateral corridor boundaries")
     if corridor_y_min_mm is not None and (not all(math.isfinite(v) for v in
                                                    (corridor_y_min_mm, corridor_y_max_mm)) or
-                                          not 0 < corridor_y_max_mm - corridor_y_min_mm <= MAX_LATERAL_SPAN_MM):
-        raise ValueError("lateral corridor must have a finite width at most 400 mm")
+                                          corridor_y_min_mm >= corridor_y_max_mm):
+        raise ValueError("lateral corridor boundaries must be finite and increasing")
     overrides = trajectory_overrides or {}
     trajectories = {name: overrides[name] if name in overrides else
-                    load_trajectory(trajectory_dir / f"a0509_front_{name}.json") for name in TRAJECTORIES}
+                    load_trajectory(trajectory_dir / f"a0509_front_{name}.json") for name in trajectory_names}
     scenes = _build_scenes(scene_dir, mdpg_mount_xyz_m, mdpg_mount_rpy_rad,
-                           arm_scene=arm_scene, tools=tools)
+                           arm_scene=arm_scene, tools=tools,
+                           ag145_mount_rpy_rad=ag145_mount_rpy_rad)
     report = {
         "status": "pending_model_preflight",
         "coordinate_frame": "DR_BASE Z; horizontal lower obstacle assumed across entire path",

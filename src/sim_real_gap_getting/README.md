@@ -47,25 +47,42 @@ Home에서 **F1–F4 실행** 버튼을 누르면 준비 이동과 해당 궤적
 구성을 선택합니다. `a0509_front_run_config.json`의 `physical_corridor_y_mm`
 두 값과 `lower_obstacle_top_z_mm`을 작업 공간의 기본값으로 불러옵니다. mDPG를
 선택하면 기존 모델의 장착 변환인 XYZ `0 0 0` m와 RPY `0 0 0` rad에서 시작합니다.
-Y 경계를 한쪽만 지정하면 폭 400 mm로 반대쪽을 계산합니다. Real 탭에서 작업 공간과
-장착 변환을 수정할 수 있습니다.
-Real 도메인을 바꾸려면 `real_rt.launch.py`와 `data_getter.launch.py`에 같은
-`real_domain_id:=번호`를 붙입니다. Data Getter를 Real 탭에서 열려면 `tab:=real`을
+장착 변환을 바꾸면 입력한 값으로 경로의 모델 여유를 다시 계산합니다.
+Y 경계를 한쪽만 지정하면 폭 400 mm로 반대쪽을 계산합니다. 경계를 양쪽 모두
+입력하면 그 범위로 경로 여유를 확인합니다. Real 탭에서 작업 공간과 장착 변환을
+수정할 수 있습니다.
+Real 도메인을 바꾸려면 실기 제어기 launch(`real_rt.launch.py` 또는 `a0509_real.launch.py`)와
+`data_getter.launch.py`에 같은 `real_domain_id:=번호`를 붙입니다. Data Getter를 Real 탭에서 열려면 `tab:=real`을
 지정합니다.
-기본 충돌 검사 장면이 비어 있으면 현장 환경을 반영한 장면 XML을 선택합니다.
-**실기 경로 검증**을 통과한 뒤 **실제 로봇 실행·저장**을 누르면 RT 수집이 시작됩니다.
+**개별 실행**의 **F1 수집**부터 **F4 수집**까지 원하는 버튼을 누르면 해당 경로만
+선택한 반복 횟수로 저장합니다. GUI는 배포된 궤적의 저장된 이동 범위를 사용하고
+RT 상태와 시작 자세가 맞을 때 실행합니다. 실기가 Home에 있으면
+준비 이동을 한 번 수행하고, 준비 자세에 있으면 해당 F 경로부터 시작합니다.
+**Home으로 가기**는 현재 정지 자세를 RT 관절 위치 토픽에서 읽고 실험 Home으로 복귀합니다.
+준비 자세에서는 기존 준비 이동을 거꾸로 따르고, 다른 자세에서는 새 복귀 경로의
+충돌과 작업 공간 범위를 모델로 확인합니다. Home, 준비 이동, F1–F4 모두 Doosan의
+일반 관절 명령 토픽 `/servoj_stream`으로 100 Hz 전송하며, RT 피드백으로
+실제 관절 위치와 토크를 확인합니다.
+이미 실험 Home에 있으면 이동을 생략합니다. **실기 중지**는
+실행 준비 중에도 시작을 취소할 수 있습니다.
+**all 수집**은 F1부터 F4까지 순서대로 수집합니다. 한 F의 반복이 모두 끝나면
+다음 F의 준비 이동에 앞서 실험 Home으로 복귀합니다. F4가 끝나면 준비 자세에서 정지합니다.
+준비 이동과 Home 복귀 기록은 해당 실행의 `metadata/<실행 ID>/transitions/`에
+순서대로 저장합니다. 체크한 경로만 연달아 수집하려면 **일괄 실행·저장**을 사용합니다.
 **F2 배속**에서 `1.00×`, `1.25×`, `1.40×`를 선택할 수 있습니다. 기본 F2 기준으로
 한 바퀴는 각각 14초, 11.2초, 10초입니다. 배속을 바꾸면 F2를 100 Hz로 재표본화하고
-해당 버전으로 다시 검증합니다. 적용 배속과 실행 시간은 `preflight.json`과
+저장된 모델 한계를 적용합니다. 적용 배속과 실행 시간은 `run_plan.json`과
 `manifest.json`에 저장됩니다.
 
-실행 버튼 아래 **데이터 저장**에서 세션 폴더와 `block_01`–`block_03` 또는 `pilot`을
-선택합니다. 기본 세션 이름은 실행 날짜를 붙인 `YYYYMMDD_A0509_Real`입니다.
-**폴더 구조 만들기**는 로봇 동작 없이 폴더를 준비하며, 경로 검증을 누를 때도 폴더를
+실행 버튼 아래 **데이터 저장**에서 세션 폴더를 지정합니다. 장착 구성에 따라
+`Bare`, `Ag145`, `mDPG` 블록을 사용하며 **Pilot 수집**을 켜면 `pilot`에 저장합니다.
+기본 세션 이름은 실행 날짜를 붙인 `YYYYMMDD_A0509_Real`입니다.
+**폴더 구조 만들기**는 로봇 동작 없이 폴더를 준비하며, 실행을 누를 때도 폴더를
 자동으로 만듭니다. 각 반복의 RT 표본(`*_samples.jsonl`), 실행 결과(JSON), 실행 로그는
-`<세션>/<블록>/F1/<실행 ID>/repeat_01/` 형식으로 저장됩니다. `pilot`도 같은 형식을
-사용합니다. `metadata/<실행 ID>/`에는 검증 보고서, 배치 `manifest.json`, 준비 이동의
-측정값이 들어갑니다. `robot_setup_photos`, `additional_J1`, `static_postures`, `rosbag`은
+`<세션>/Ag145/F1/<실행 ID>/repeat_01/`처럼 장착 구성과 궤적별로 저장됩니다. `pilot`도 같은 형식을
+사용합니다. `metadata/<실행 ID>/`에는 실행 계획, 배치 `manifest.json`, 준비 이동의
+측정값이 들어갑니다. Home 복귀 기록은 그 아래 `return_home/`에 저장됩니다.
+`robot_setup_photos`, `additional_J1`, `static_postures`, `rosbag`은
 별도 자료를 넣을 수 있도록 생성됩니다.
 각 RT 표본의 `real_rt`에는 6축 관절 추정 토크(`actual_joint_torque`), 모터 전류에서
 환산한 토크(`actual_motor_torque`), 중력 토크(`gravity_torque`)가 Nm 단위로 기록됩니다.
@@ -321,8 +338,8 @@ Cycle 반복을 이어 붙인 별도 JSON을 만듭니다. 반복 횟수와 구�
 `a0509_real.launch.py`에 `experiment_only:=true gui:=true`를 지정하면
 **실제 A0509용 F1~F4 수집 GUI**와 RT 상태 브리지를 함께 시작합니다.
 이 모드에서는 pick-and-place와 조깅 노드를 시작하지 않습니다. GUI만 띄워서는
-로봇이 움직이지 않으며, **1. 실기 경로 검증 → 2. 실제 로봇 실행·저장**을
-차례로 눌러야 합니다. 실기 GUI의 저장 폴더·장면·그리퍼·경로·반복 횟수를
+로봇이 움직이지 않으며, 개별 수집 버튼 또는 **일괄 실행·저장**을 사용합니다.
+실기 GUI의 저장 폴더·그리퍼·경로·반복 횟수를
 직접 지정할 수 있습니다. gripper_type은 실제 장착 도구와 일치해야 하며,
 mDPG는 launch에 실측 장착 변환값을 넣어야 합니다.
 
@@ -333,21 +350,20 @@ mDPG 구성에서는 장착 변환도 받습니다. 각 모델 경로는 좌우 
 초과합니다. 총폭만 알고 경계의 실제 Y 좌표가 없으면 실기 실행 버튼이
 활성화되지 않습니다. 기본은 경로별 1회이며 첫 실기 시험도 1회로 시작합니다.
 
-검증을 통과하면 GUI가 `supervised_real_trial` 입력 사본을 만들고, 실제
+경로의 저장된 범위와 입력한 공간이 맞으면 GUI가 `supervised_real_trial` 입력 사본을 만들고, 실제
 로봇의 현재 관절값과 정지 상태·RT 피드백·추종 오차를 다시 확인합니다.
 준비 이동은 전체 배치 시작 때 1회만 수행하며, 이어서 선택한 F 경로를
-반복합니다. `<저장 폴더>/front_real_trial_<UTC>/`에는 `preflight.json`,
-`model_audit.json`, 사용한 입력 JSON, `manifest.json`, 구간별 RT 목표·관측
+반복합니다. `metadata/<실행 ID>/`에는 `run_plan.json`, 사용한 입력 JSON과
+`manifest.json`이 저장됩니다. 궤적별 폴더에는 구간별 RT 목표·관측
 `*_samples.jsonl`, 실행 요약과 로그가 저장됩니다. **실기 중지**는 현재
 실행기에 정지 신호를 전달하고 남은 경로를 실행하지 않습니다.
 
-현재 Doosan 하드웨어 드라이버는 RT 출력만 켜고 시작합니다. 실기 실행기는
-기존 RT 세션을 정지한 뒤 입력·출력 주기를 모두 10 ms로 설정하고 재시작하여
-첫 유지 명령을 바로 보냅니다. 마지막 자세는 100 Hz로 유지하며 정지 상태를
-확인하고, 종료 시 입력 감시를 해제한 피드백 세션으로 복구합니다. RT 설정
-서비스의 성공 응답은 설정 패킷 전송만 뜻하므로, 첫 실기 시험에서는
-실제 제어기의 수신·동작을 현장에서 확인해야 합니다. 피드백 중단·마감 시간
-초과·추종 오차가 발생하면 현재 구간을 중지하고 결과에 실패 원인을 남깁니다.
+Doosan 하드웨어 드라이버는 시작할 때 RT 피드백을 켭니다. Data Getter의
+관절 명령은 일반 제어 채널로 보내므로 기존 RT 피드백 세션은 계속 유지됩니다.
+실제 전송 시각은 각 표본에, 제어 방식과 명령 토픽은 구간 실행 기록과
+`manifest.json`에 기록합니다. 실기 명령의 전송 간격은 10 ms를 목표로 하며
+5 ms를 초과해 지연되거나 RT 피드백이 끊기거나 추종 오차가 한계를 넘으면
+현재 구간을 중지합니다. 다음 구간은 실기의 최종 자세와 정지 상태를 확인한 후 시작합니다.
 
 ```bash
 colcon build --symlink-install --packages-up-to sdml_a0509_bringup sim_real_gap_getting
@@ -362,6 +378,8 @@ AG145는 `gripper_type:=ag145`로 GUI를 열 수 있지만, 현재 F1~F4 모델�
 400 mm 공간과 양쪽 20 mm 여유를 동시에 만족하지 못해 실기 실행이 차단됩니다.
 
 실로봇 RT 드라이버가 아직 없다면 **별도 터미널**에서 아래 launch를 실행합니다. 기존 `a0509_real.launch.py`나 다른 실로봇 컨트롤러가 실행 중이면 중복 시작하지 않습니다.
+`a0509_real.launch.py`에서는 그리퍼가 없는 경우 `gripper_type:=none`을 지정합니다.
+이 launch의 AG145 구성도 Data Getter에 필요한 RT 토픽을 발행합니다.
 
 ```bash
 ros2 launch sim_real_gap_getting real_rt.launch.py \
@@ -385,7 +403,7 @@ ROS_DOMAIN_ID=0 ros2 run sim_real_gap_getting check_real_rt --timeout 5 --trajec
 | `gravity_torque` | 중요 | Nm |
 | `time_stamp` | 중요 | 컨트롤러 데이터 취득 시각 |
 
-이 필드는 `dsr_msgs2/msg/RobotStateRt`에 정의되어 있습니다. `dsr_msgs2/msg/RobotState`에는 같은 필드가 없습니다. 기존 드라이버는 `RobotStateRt` 전체 토픽 대신 `/rt_topic/<필드명>`을 `std_msgs/msg/Float32MultiArray`로 발행합니다. 체커는 전체 `RobotStateRt` 토픽이 있으면 그것도 읽습니다. 각 토픽의 존재뿐 아니라 실제 수신, 개수(관절값 6개/시간 1개), 유한값 여부를 확인합니다. 0 토크나 0 속도는 정지 상태에서 가능한 값이므로 결측으로 처리하지 않습니다.
+이 필드는 `dsr_msgs2/msg/RobotStateRt`에 정의되어 있습니다. `dsr_msgs2/msg/RobotState`에는 같은 필드가 없습니다. 드라이버는 `/rt_topic/<필드명>`을 `std_msgs/msg/Float32MultiArray`로 발행합니다. 제어기 원본 시간은 `/rt_topic/time_stamp64`(`std_msgs/msg/Float64`)에도 발행하며, Data Getter는 이 값을 우선 사용합니다. 절대 시각을 Float32로 변환하면 10 ms 차이가 사라질 수 있습니다. 체커는 전체 `RobotStateRt` 토픽이 있으면 그것도 읽습니다. 각 토픽의 존재뿐 아니라 실제 수신, 개수(관절값 6개/시간 1개), 유한값 여부를 확인합니다. 0 토크나 0 속도는 정지 상태에서 가능한 값이므로 결측으로 처리하지 않습니다.
 
 ## 실로봇 100 Hz 실행
 

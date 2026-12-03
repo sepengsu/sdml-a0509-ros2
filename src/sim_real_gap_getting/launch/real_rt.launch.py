@@ -1,7 +1,7 @@
 """Explicit read-only real RT bringup in a domain separate from MuJoCo."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
@@ -29,8 +29,6 @@ def generate_launch_description():
         DeclareLaunchArgument("gripper_type", default_value="none"),
         DeclareLaunchArgument("mdpg_mount_xyz", default_value="TODO_MEASURE"),
         DeclareLaunchArgument("mdpg_mount_rpy", default_value="TODO_MEASURE"),
-        GroupAction([
-            SetEnvironmentVariable("ROS_DOMAIN_ID", real_domain),
-            upstream,
-        ]),
+        SetEnvironmentVariable("ROS_DOMAIN_ID", real_domain),
+        upstream,
     ])

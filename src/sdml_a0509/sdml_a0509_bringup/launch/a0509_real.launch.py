@@ -1,18 +1,20 @@
 """Real mode launch: A0509 + real robot."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch.conditions import IfCondition
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 import math
+
+from sim_real_gap_getting import DEFAULT_REAL_DOMAIN_ID
 
 
 def _validate_tool(context):
     selected = LaunchConfiguration("gripper_type").perform(context)
-    if selected not in ("ag145", "mdpg_1s1"):
+    if selected not in ("none", "ag145", "mdpg_1s1"):
         raise RuntimeError(f"Unsupported real gripper_type: {selected}")
     experiment_only = LaunchConfiguration("experiment_only").perform(context)
     if experiment_only not in ("true", "false"):
@@ -39,11 +41,12 @@ def generate_launch_description():
     experiment_only = LaunchConfiguration("experiment_only")
     mdpg_mount_xyz = LaunchConfiguration("mdpg_mount_xyz")
     mdpg_mount_rpy = LaunchConfiguration("mdpg_mount_rpy")
+    real_domain = LaunchConfiguration("real_domain_id")
     ag145_scenario = IfCondition(PythonExpression([
         "'", gripper_type, "' == 'ag145' and '", experiment_only, "' == 'false'"
     ]))
     rt_state_only = IfCondition(PythonExpression([
-        "'", gripper_type, "' == 'mdpg_1s1' or '", experiment_only, "' == 'true'"
+        "'", gripper_type, "' != 'ag145' or '", experiment_only, "' == 'true'"
     ]))
 
     declare_host = DeclareLaunchArgument(
@@ -88,6 +91,15 @@ def generate_launch_description():
             "rt_host": rt_host,
             "gui": gui,
         }.items(),
+        condition=ag145_scenario,
+    )
+
+    # Give the Doosan controller its RT publisher parameters without replacing the MoveIt stack's YAML.
+    rt_controller_parameters = SetParameter(
+        name="dsr_controller2.params_file",
+        value=PathJoinSubstitution([
+            FindPackageShare("a0509_dynamics_experiment"), "config", "dsr_controller2_rt.yaml",
+        ]),
         condition=ag145_scenario,
     )
 
@@ -151,7 +163,8 @@ def generate_launch_description():
     return LaunchDescription([
         declare_host,
         declare_rt_host,
-        DeclareLaunchArgument("gripper_type", default_value="ag145", description="ag145 | mdpg_1s1"),
+        DeclareLaunchArgument("real_domain_id", default_value=str(DEFAULT_REAL_DOMAIN_ID)),
+        DeclareLaunchArgument("gripper_type", default_value="ag145", description="none | ag145 | mdpg_1s1"),
         DeclareLaunchArgument("experiment_only", default_value="false",
                               description="true: RT state only, no pick-and-place or jogging nodes"),
         DeclareLaunchArgument("mdpg_mount_xyz", default_value="TODO_MEASURE"),
@@ -160,8 +173,10 @@ def generate_launch_description():
         declare_jog_string_topic,
         declare_jog_multi_axis_topic,
 
+        SetEnvironmentVariable("ROS_DOMAIN_ID", real_domain),
         OpaqueFunction(function=_validate_tool),
 
+        rt_controller_parameters,
         pick_and_place_launch,
         rt_state_launch,
         experiment_rviz,

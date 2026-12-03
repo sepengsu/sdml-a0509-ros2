@@ -17,3 +17,7 @@ output/
 *.ps1
 *.png
 /scripts/*.ps1
+*.mp4
+*.csv
+results/
+*.zip
